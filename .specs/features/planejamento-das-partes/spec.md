@@ -233,7 +233,7 @@ Each requirement gets a unique ID for tracking across design, tasks, and validat
 | PLANO-21 | P1: Plano do mês | T5 | Implementing |
 | PLANO-22 | P1: Plano do mês | T6 | Implementing |
 | PLANO-23 | P1: Plano do mês | T6 | Implementing |
-| PLANO-24 | P1: Plano do mês | - | Pending |
+| PLANO-24 | P1: Plano do mês | T8 | Implementing |
 | PLANO-25 | P1: Plano do mês | T5 | Implementing |
 | PLANO-26 | P1: O plano vira as Rotas | T7 | Implementing |
 | PLANO-27 | P1: O plano vira as Rotas | T7 | Implementing |
@@ -244,9 +244,9 @@ Each requirement gets a unique ID for tracking across design, tasks, and validat
 | PLANO-32 | P2: Previsto e realizado no mês | - | Pending |
 | PLANO-33 | P2: Previsto e realizado no mês | - | Pending |
 | PLANO-34 | P2: Previsto e realizado no mês | - | Pending |
-| PLANO-35 | P2: Gastos planejados do mês | - | Pending |
+| PLANO-35 | P2: Gastos planejados do mês | T8 | Implementing |
 | PLANO-36 | P2: Gastos planejados do mês | - | Pending |
-| PLANO-37 | P2: Gastos planejados do mês | - | Pending |
+| PLANO-37 | P2: Gastos planejados do mês | T8 | Implementing |
 
 **Coverage:** 37 total, 0 mapped to tasks, 37 unmapped ⚠️
 

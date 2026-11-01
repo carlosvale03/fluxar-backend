@@ -48,6 +48,16 @@ Aplicação nas Rotas (PLANO-26 a PLANO-30, AD-058):
   categorias ficam como estão (PLANO-27).
 - Aplicar de novo grava os mesmos limites, sem Rota repetida, porque a Rota
   é única por categoria e mês (PLANO-28).
+
+Ajuste do previsto e gastos planejados (PLANO-24, PLANO-35, PLANO-37):
+
+- No rascunho, o ajuste grava o previsto final da categoria só naquele mês,
+  sem mudar o padrão; no aplicado, grava o limite da Rota, e o ajuste a
+  zero exclui a Rota (PLANO-30).
+- O gasto planejado soma no previsto da categoria só no mês dele. Incluir
+  ou excluir um gasto planejado soma ou subtrai no ajuste do rascunho,
+  quando existe, e no limite da Rota do aplicado, excluindo a Rota que
+  chega a zero (PLANO-30).
 """
 import logging
 from decimal import Decimal
@@ -67,7 +77,7 @@ from transactions.models import Transaction
 
 from . import plano
 from .calculo import dividir
-from .models import CategoriaNaParte, GestaoDoSalario, PadraoDeGasto, PlanoDoMes
+from .models import CategoriaNaParte, GastoPlanejado, GestaoDoSalario, PadraoDeGasto, PlanoDoMes, PrevistoAjustado
 from .padroes import categorias_principais
 from .referencias import historico, referencia_da_classe
 
@@ -331,3 +341,72 @@ def aplicar(usuario, ano, mes):
         'Plano do mês aplicado usuario=%s mes=%s-%s rotas=%s excluidas=%s', usuario.pk, ano, mes, gravadas, excluidas,
     )
     return plano_do_mes
+
+
+def _plano_do_mes_travado(usuario, ano, mes):
+    """O `PlanoDoMes` do mês, criado se preciso, sob `select_for_update`."""
+    gestao, _ = GestaoDoSalario.objects.get_or_create(user=usuario)
+    PlanoDoMes.objects.get_or_create(gestao=gestao, ano=ano, mes=mes)
+    return PlanoDoMes.objects.select_for_update().get(gestao=gestao, ano=ano, mes=mes)
+
+
+def _gravar_rota(usuario, categoria, ano, mes, limite):
+    """Grava o limite da Rota do mês; limite zero ou menor exclui a Rota (PLANO-30)."""
+    if limite > 0:
+        Budget.objects.update_or_create(
+            user=usuario, category=categoria, month=mes, year=ano, defaults={'amount_limit': limite},
+        )
+    else:
+        Budget.objects.filter(user=usuario, category=categoria, month=mes, year=ano).delete()
+
+
+def _somar_na_rota(usuario, categoria, ano, mes, diferenca):
+    rota = Budget.objects.select_for_update().filter(user=usuario, category=categoria, month=mes, year=ano).first()
+    _gravar_rota(usuario, categoria, ano, mes, (rota.amount_limit if rota is not None else ZERO) + diferenca)
+
+
+def _somar_no_ajuste(plano_do_mes, categoria, diferenca):
+    ajuste = PrevistoAjustado.objects.filter(plano=plano_do_mes, categoria=categoria).first()
+    if ajuste is not None:
+        ajuste.valor = max(ZERO, ajuste.valor + diferenca)
+        ajuste.save(update_fields=['valor'])
+
+
+@transaction.atomic
+def ajustar(usuario, ano, mes, categoria, valor):
+    """Grava o previsto da categoria só no mês (PLANO-24); no aplicado, na Rota (AD-058)."""
+    plano_do_mes = _plano_do_mes_travado(usuario, ano, mes)
+    if plano_do_mes.aplicado_em is not None:
+        _gravar_rota(usuario, categoria, ano, mes, valor)
+    else:
+        PrevistoAjustado.objects.update_or_create(plano=plano_do_mes, categoria=categoria, defaults={'valor': valor})
+    # Só ids (AD-019)
+    logger.info('Previsto ajustado usuario=%s categoria=%s mes=%s-%s', usuario.pk, categoria.pk, ano, mes)
+
+
+@transaction.atomic
+def incluir_planejado(usuario, ano, mes, categoria, descricao, valor):
+    """Inclui um gasto só daquele mês no previsto da categoria (PLANO-35)."""
+    plano_do_mes = _plano_do_mes_travado(usuario, ano, mes)
+    gasto = GastoPlanejado.objects.create(plano=plano_do_mes, descricao=descricao, categoria=categoria, valor=valor)
+    if plano_do_mes.aplicado_em is not None:
+        _somar_na_rota(usuario, categoria, ano, mes, valor)
+    else:
+        _somar_no_ajuste(plano_do_mes, categoria, valor)
+    # Só ids (AD-019)
+    logger.info('Gasto planejado incluído usuario=%s gasto=%s', usuario.pk, gasto.pk)
+    return gasto
+
+
+@transaction.atomic
+def excluir_planejado(usuario, gasto):
+    """Tira o gasto planejado do previsto e, no aplicado, da Rota (PLANO-37, PLANO-30)."""
+    plano_do_mes = PlanoDoMes.objects.select_for_update().get(pk=gasto.plano_id, gestao__user=usuario)
+    categoria, valor = gasto.categoria, gasto.valor
+    gasto.delete()
+    if plano_do_mes.aplicado_em is not None:
+        _somar_na_rota(usuario, categoria, plano_do_mes.ano, plano_do_mes.mes, -valor)
+    else:
+        _somar_no_ajuste(plano_do_mes, categoria, -valor)
+    # Só ids (AD-019)
+    logger.info('Gasto planejado excluído usuario=%s plano=%s', usuario.pk, plano_do_mes.pk)

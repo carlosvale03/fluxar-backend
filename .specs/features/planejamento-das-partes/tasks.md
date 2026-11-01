@@ -269,8 +269,8 @@ T13 → T18 → T19
 
 **Done when**:
 
-- [ ] Testes: ajuste no rascunho vale só naquele mês e não muda o padrão (PLANO-24); ajuste no aplicado grava a Rota; planejado de R$ 100 em novembro soma ao previsto de novembro e não de dezembro (PLANO-35); excluir o planejado tira do previsto e, no aplicado, da Rota, excluindo a Rota que chega a zero (PLANO-37, PLANO-30); com ajuste no rascunho, incluir um planejado soma no ajuste
-- [ ] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+- [x] Testes: ajuste no rascunho vale só naquele mês e não muda o padrão (PLANO-24); ajuste no aplicado grava a Rota; planejado de R$ 100 em novembro soma ao previsto de novembro e não de dezembro (PLANO-35); excluir o planejado tira do previsto e, no aplicado, da Rota, excluindo a Rota que chega a zero (PLANO-37, PLANO-30); com ajuste no rascunho, incluir um planejado soma no ajuste
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
 
 **Tests**: integration
 **Gate**: quick
