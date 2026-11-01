@@ -223,16 +223,16 @@ Each requirement gets a unique ID for tracking across design, tasks, and validat
 | PLANO-11 | P1: Padrões de gasto | T3 | Implementing |
 | PLANO-12 | P1: Padrões de gasto | T3 | Implementing |
 | PLANO-13 | P1: Padrões de gasto | T3 | Implementing |
-| PLANO-14 | P1: Plano do mês | - | Pending |
+| PLANO-14 | P1: Plano do mês | T6 | Implementing |
 | PLANO-15 | P1: Plano do mês | T5 | Implementing |
 | PLANO-16 | P1: Plano do mês | T5 | Implementing |
 | PLANO-17 | P1: Plano do mês | T5 | Implementing |
-| PLANO-18 | P1: Plano do mês | - | Pending |
-| PLANO-19 | P1: Plano do mês | - | Pending |
+| PLANO-18 | P1: Plano do mês | T6 | Implementing |
+| PLANO-19 | P1: Plano do mês | T6 | Implementing |
 | PLANO-20 | P1: Plano do mês | T5 | Implementing |
 | PLANO-21 | P1: Plano do mês | T5 | Implementing |
-| PLANO-22 | P1: Plano do mês | - | Pending |
-| PLANO-23 | P1: Plano do mês | - | Pending |
+| PLANO-22 | P1: Plano do mês | T6 | Implementing |
+| PLANO-23 | P1: Plano do mês | T6 | Implementing |
 | PLANO-24 | P1: Plano do mês | - | Pending |
 | PLANO-25 | P1: Plano do mês | T5 | Implementing |
 | PLANO-26 | P1: O plano vira as Rotas | - | Pending |

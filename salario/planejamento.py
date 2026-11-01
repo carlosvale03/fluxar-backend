@@ -23,6 +23,18 @@ Total do mês e certos (PLANO-15 a PLANO-17, PLANO-20, PLANO-21, PLANO-25):
   no mês, efetivadas ou pendentes, de uma série recorrente, de um
   parcelamento ou pendentes, sem os ajustes de saldo (REL-03), agrupados na
   categoria principal, com a origem de cada um.
+
+Plano do mês (PLANO-14, PLANO-18, PLANO-19, PLANO-22, PLANO-23, AD-058):
+
+- O valor de cada parte sai de `calculo.dividir` sobre o total do mês: os
+  fixos primeiro e os percentuais sobre o que sobra (AD-056).
+- No rascunho, o previsto de cada categoria é o ajuste do mês, quando
+  existe; senão, o maior valor entre o padrão e a soma dos certos, mais os
+  gastos planejados.
+- Cada parte mostra o valor, a soma dos previstos das categorias dela, o
+  livre (valor menos previsto) e o excesso, quando o previsto passa do valor.
+- As categorias "Sem parte" com previsto maior que zero vêm num grupo
+  próprio, fora do livre das partes.
 """
 import logging
 from decimal import Decimal
@@ -32,12 +44,14 @@ from django.db.models.functions import Coalesce
 
 from accounts.faturas import mes_seguinte
 from core.texto import normalizar
+from core.valores import dinheiro
 from reports import regras
 from transactions.classes import mapa_de_classes
 from transactions.models import Transaction
 
 from . import plano
-from .models import CategoriaNaParte, GestaoDoSalario
+from .calculo import dividir
+from .models import CategoriaNaParte, GestaoDoSalario, PadraoDeGasto, PlanoDoMes
 from .padroes import categorias_principais
 from .referencias import historico, referencia_da_classe
 
@@ -160,3 +174,102 @@ def certos(usuario, ano, mes):
             'origin': origem_do_certo(transacao),
         })
     return resultado
+
+
+def _certo_em_json(certo):
+    return {**certo, 'amount': dinheiro(certo['amount'])}
+
+
+def _categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano):
+    """As categorias principais ativas com o padrão, os certos, o ajuste, os planejados e o previsto."""
+    padroes = dict(PadraoDeGasto.objects.filter(user=usuario).values_list('categoria_id', 'valor'))
+    certos_do_mes = certos(usuario, ano, mes)
+    ajustes, planejados = {}, {}
+    if plano_do_mes is not None:
+        ajustes = dict(plano_do_mes.ajustes.values_list('categoria_id', 'valor'))
+        for gasto in plano_do_mes.planejados.all():
+            planejados.setdefault(gasto.categoria_id, []).append(gasto)
+    linhas = []
+    for categoria in categorias_principais(usuario):
+        padrao = padroes.get(categoria.pk)
+        lista = certos_do_mes.get(categoria.pk, [])
+        soma_dos_certos = sum((c['amount'] for c in lista), ZERO)
+        do_mes = planejados.get(categoria.pk, [])
+        soma_dos_planejados = sum((g.valor for g in do_mes), ZERO)
+        ajuste = ajustes.get(categoria.pk)
+        if ajuste is not None:
+            previsto = ajuste
+        else:
+            previsto = max(padrao or ZERO, soma_dos_certos) + soma_dos_planejados
+        linhas.append({
+            'categoria': categoria, 'parte': mapa_do_plano.get(categoria.pk), 'padrao': padrao,
+            'certos': lista, 'soma_dos_certos': soma_dos_certos, 'planejados': do_mes,
+            'ajuste': ajuste, 'previsto': previsto,
+        })
+    return linhas
+
+
+def _categoria_em_json(linha):
+    return {
+        'category': str(linha['categoria'].pk),
+        'category_name': linha['categoria'].name,
+        'part': str(linha['parte']) if linha['parte'] is not None else None,
+        'pattern': dinheiro(linha['padrao']) if linha['padrao'] is not None else None,
+        'certain_total': dinheiro(linha['soma_dos_certos']),
+        'certain': [_certo_em_json(c) for c in linha['certos']],
+        'planned': [
+            {'id': str(g.pk), 'description': g.descricao, 'amount': dinheiro(g.valor)} for g in linha['planejados']
+        ],
+        'adjusted': dinheiro(linha['ajuste']) if linha['ajuste'] is not None else None,
+        'forecast': dinheiro(linha['previsto']),
+    }
+
+
+def montar(usuario, ano, mes):
+    """O corpo de `GET /salary/month-plan/` para o mês (PLANO-14 a PLANO-23)."""
+    gestao = plano.gestao_de(usuario)
+    corpo = {
+        'year': ano, 'month': mes,
+        'editable': (ano, mes) in meses_planejaveis(),
+        'is_current_month': (ano, mes) == regras.mes_atual(),
+        'has_plan': bool(gestao and gestao.plano_salvo),
+    }
+    if not corpo['has_plan']:
+        return corpo
+    partes = plano.partes_do_plano(usuario, gestao)
+    plano_do_mes = PlanoDoMes.objects.filter(gestao=gestao, ano=ano, mes=mes).first()
+    total, origem = total_do_mes(usuario, ano, mes, plano_do_mes, gestao)
+    valores = {}
+    if total is not None:
+        valores = {item.parte.pk: item.valor for item in dividir(total, partes).itens}
+    linhas = _categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa(usuario, gestao, partes))
+
+    corpo_das_partes = []
+    for parte in partes:
+        das_categorias = [linha for linha in linhas if linha['parte'] == parte.pk]
+        previsto = sum((linha['previsto'] for linha in das_categorias), ZERO)
+        valor = valores.get(parte.pk)
+        corpo_das_partes.append({
+            'id': str(parte.pk),
+            'name': parte.nome,
+            'amount': dinheiro(valor) if valor is not None else None,
+            'forecast_total': dinheiro(previsto),
+            'free': dinheiro(valor - previsto) if valor is not None else None,
+            'excess': dinheiro(max(ZERO, previsto - valor)) if valor is not None else None,
+            'categories': [_categoria_em_json(linha) for linha in das_categorias],
+        })
+    sem_parte = [linha for linha in linhas if linha['parte'] is None and linha['previsto'] > 0]
+    return {
+        **corpo,
+        'total': dinheiro(total) if total is not None else None,
+        'total_origin': origem,
+        'expected_amount': (
+            dinheiro(plano_do_mes.valor_esperado)
+            if plano_do_mes is not None and plano_do_mes.valor_esperado is not None else None
+        ),
+        'parts': corpo_das_partes,
+        'unassigned': {
+            'forecast_total': dinheiro(sum((linha['previsto'] for linha in sem_parte), ZERO)),
+            'categories': [_categoria_em_json(linha) for linha in sem_parte],
+        },
+    }

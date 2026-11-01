@@ -221,8 +221,8 @@ T13 → T18 → T19
 
 **Done when**:
 
-- [ ] Testes 1:1: R$ 4.000 nos seis potes dá Necessidades R$ 2.200 e, com Mercado a R$ 400, livre de R$ 1.800 (PLANO-14, PLANO-18); previsto = maior entre padrão e certos (padrão R$ 400 e certos R$ 450 dá R$ 450), mais os planejados (PLANO-19); parte com previsto acima do valor devolve o excesso (PLANO-22); categorias "Sem parte" com previsto vêm no grupo próprio, fora do livre (PLANO-23); fixos saem antes dos percentuais (AD-056); sem plano de divisão, `has_plan` falso; categoria desativada fica fora
-- [ ] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+- [x] Testes 1:1: R$ 4.000 nos seis potes dá Necessidades R$ 2.200 e, com Mercado a R$ 400, livre de R$ 1.800 (PLANO-14, PLANO-18); previsto = maior entre padrão e certos (padrão R$ 400 e certos R$ 450 dá R$ 450), mais os planejados (PLANO-19); parte com previsto acima do valor devolve o excesso (PLANO-22); categorias "Sem parte" com previsto vêm no grupo próprio, fora do livre (PLANO-23); fixos saem antes dos percentuais (AD-056); sem plano de divisão, `has_plan` falso; categoria desativada fica fora
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
 
 **Tests**: integration
 **Gate**: quick
