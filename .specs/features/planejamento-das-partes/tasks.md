@@ -149,8 +149,8 @@ T13 → T18 → T19
 
 **Done when**:
 
-- [ ] Testes 1:1: gastos de R$ 300, R$ 0 e R$ 401 sugerem R$ 234 (PLANO-08); gasto em 1 de 3 meses não sugere (PLANO-07); subcategoria soma na principal; categoria com padrão salvo não é sugerida e mostra a média ao lado (PLANO-11); recusa some até a média mudar mais de 20% (PLANO-12); com 2 meses de histórico, só sugere com gasto nos 2 (PLANO-13); ajuste de saldo fica fora
-- [ ] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+- [x] Testes 1:1: gastos de R$ 300, R$ 0 e R$ 401 sugerem R$ 234 (PLANO-08); gasto em 1 de 3 meses não sugere (PLANO-07); subcategoria soma na principal; categoria com padrão salvo não é sugerida e mostra a média ao lado (PLANO-11); recusa some até a média mudar mais de 20% (PLANO-12); com 2 meses de histórico, só sugere com gasto nos 2 (PLANO-13); ajuste de saldo fica fora
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
 
 **Tests**: integration
 **Gate**: quick

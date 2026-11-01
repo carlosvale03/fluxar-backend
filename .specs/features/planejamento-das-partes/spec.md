@@ -215,14 +215,14 @@ Each requirement gets a unique ID for tracking across design, tasks, and validat
 | PLANO-03 | P1: Categorias nas partes | - | Pending |
 | PLANO-04 | P1: Categorias nas partes | - | Pending |
 | PLANO-05 | P1: Categorias nas partes | T2 | Implementing |
-| PLANO-06 | P1: Categorias nas partes | T2 | Implementing |
-| PLANO-07 | P1: Padrões de gasto | - | Pending |
-| PLANO-08 | P1: Padrões de gasto | - | Pending |
-| PLANO-09 | P1: Padrões de gasto | - | Pending |
+| PLANO-06 | P1: Categorias nas partes | T1, T2 | Implementing |
+| PLANO-07 | P1: Padrões de gasto | T3 | Implementing |
+| PLANO-08 | P1: Padrões de gasto | T3 | Implementing |
+| PLANO-09 | P1: Padrões de gasto | T3 | Implementing |
 | PLANO-10 | P1: Padrões de gasto | - | Pending |
-| PLANO-11 | P1: Padrões de gasto | - | Pending |
-| PLANO-12 | P1: Padrões de gasto | - | Pending |
-| PLANO-13 | P1: Padrões de gasto | - | Pending |
+| PLANO-11 | P1: Padrões de gasto | T3 | Implementing |
+| PLANO-12 | P1: Padrões de gasto | T3 | Implementing |
+| PLANO-13 | P1: Padrões de gasto | T3 | Implementing |
 | PLANO-14 | P1: Plano do mês | - | Pending |
 | PLANO-15 | P1: Plano do mês | - | Pending |
 | PLANO-16 | P1: Plano do mês | - | Pending |
