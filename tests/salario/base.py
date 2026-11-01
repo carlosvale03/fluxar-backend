@@ -16,6 +16,8 @@ from rest_framework.test import APITestCase
 from accounts.models import Account
 from api.models import User
 from goals.models import Goal
+from salario import planejamento
+from salario.models import CategoriaNaParte, GestaoDoSalario
 from transactions.models import Category, Transaction
 
 SENHA = 'senha-de-teste-123'
@@ -66,6 +68,18 @@ def receita(d, valor='3000.00', data=date(2026, 10, 5), categoria=None, status='
         user=d.usuario, type='INCOME', status=status, account=conta or d.conta,
         category=categoria or d.salario, description=extra.pop('description', 'Salário'),
         amount=Decimal(valor), date=data, **extra,
+    )
+
+
+def distribuir(usuario):
+    """
+    Aceita as sugestões de parte e põe as categorias sem sugestão "Fora dos
+    potes": o mapa que valia sem escolha gravada antes da AD-061.
+    """
+    planejamento.aceitar_sugestoes(usuario)
+    gestao = GestaoDoSalario.objects.get(user=usuario)
+    CategoriaNaParte.objects.bulk_create(
+        [CategoriaNaParte(gestao=gestao, categoria_id=c) for c in planejamento.sugestoes_de_parte(usuario)],
     )
 
 

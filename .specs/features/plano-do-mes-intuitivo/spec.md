@@ -253,15 +253,15 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-12 | P1: Salário do mês escolhido pelo usuário | T3, T4 | Implementing |
 | PMES-13 | P1: Salário do mês escolhido pelo usuário | T4 | Implementing |
 | PMES-14 | P1: Salário do mês escolhido pelo usuário | - | Pending |
-| PMES-15 | P1: Categorias nos potes, definidas uma vez | - | Pending |
-| PMES-16 | P1: Categorias nos potes, definidas uma vez | - | Pending |
-| PMES-17 | P1: Categorias nos potes, definidas uma vez | - | Pending |
-| PMES-18 | P1: Categorias nos potes, definidas uma vez | - | Pending |
+| PMES-15 | P1: Categorias nos potes, definidas uma vez | T5 | Implementing |
+| PMES-16 | P1: Categorias nos potes, definidas uma vez | T5 | Implementing |
+| PMES-17 | P1: Categorias nos potes, definidas uma vez | T5 | Implementing |
+| PMES-18 | P1: Categorias nos potes, definidas uma vez | T5 | Implementing |
 | PMES-19 | P1: Categorias nos potes, definidas uma vez | - | Pending |
-| PMES-20 | P1: Categorias nos potes, definidas uma vez | - | Pending |
+| PMES-20 | P1: Categorias nos potes, definidas uma vez | T5 | Implementing |
 | PMES-21 | P1: Categorias nos potes, definidas uma vez | - | Pending |
 | PMES-22 | P1: Categorias nos potes, definidas uma vez | - | Pending |
-| PMES-23 | P1: Categorias nos potes, definidas uma vez | - | Pending |
+| PMES-23 | P1: Categorias nos potes, definidas uma vez | T5 | Implementing |
 | PMES-24 | P1: Categorias nos potes, definidas uma vez | - | Pending |
 | PMES-25 | P1: Potes numa coluna, sem ruído | - | Pending |
 | PMES-26 | P1: Potes numa coluna, sem ruído | - | Pending |
@@ -270,7 +270,7 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-29 | P1: Potes numa coluna, sem ruído | - | Pending |
 | PMES-30 | P1: Potes numa coluna, sem ruído | - | Pending |
 | PMES-31 | P1: Potes numa coluna, sem ruído | - | Pending |
-| PMES-32 | P1: Potes numa coluna, sem ruído | - | Pending |
+| PMES-32 | P1: Potes numa coluna, sem ruído | T5 | Implementing |
 | PMES-33 | P1: Potes numa coluna, sem ruído | - | Pending |
 | PMES-34 | P1: Potes numa coluna, sem ruído | - | Pending |
 | PMES-35 | P1: Previsto com as sugestões no lugar | - | Pending |
@@ -292,7 +292,7 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-51 | P2: Um valor de salário na Partilha | - | Pending |
 | PMES-52 | P2: Um valor de salário na Partilha | - | Pending |
 
-**Coverage:** 52 total, 12 mapped to tasks, 40 unmapped ⚠️
+**Coverage:** 52 total, 19 mapped to tasks, 33 unmapped ⚠️
 
 ---
 

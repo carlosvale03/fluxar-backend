@@ -16,7 +16,7 @@ from salario.models import GastoPlanejado, GestaoDoSalario, PadraoDeGasto, Plano
 from tests.permissoes.base import fechar, liberacao_de_testes
 from transactions.models import ClasseDeDespesa
 
-from .base import SalarioTestCase, categoria, hoje_em, plano_50_30_20, receita
+from .base import SalarioTestCase, categoria, distribuir, hoje_em, plano_50_30_20, receita
 
 URL_PREVISTO = '/api/salary/month-plan/forecast/'
 URL_APLICAR = '/api/salary/month-plan/apply/'
@@ -48,6 +48,8 @@ class ApiEscritaTestCase(SalarioTestCase):
         PadraoDeGasto.objects.create(user=self.a.usuario, categoria=self.mercado, valor=Decimal('400.00'))
         self.salvar_plano(plano_50_30_20())
         receita(self.a, '4000.00', date(2026, 11, 5))
+        # As categorias nas partes sugeridas, gravadas (AD-061)
+        distribuir(self.a.usuario)
 
     def plano(self, ano=2026, mes=11):
         return self.client.get(URL_PLANO_DO_MES, {'year': ano, 'month': mes}).data

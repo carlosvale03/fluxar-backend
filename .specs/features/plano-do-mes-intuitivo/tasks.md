@@ -242,15 +242,15 @@ T23 → T24
 
 **Done when**:
 
-- [ ] Testes:
+- [x] Testes:
   - categoria sem linha fica fora do previsto de todos os potes e aparece em `to_distribute` com "Necessidades" como sugestão (Casa, classe Essencial);
   - `aceitar_sugestoes` grava só as que têm sugestão;
   - a linha com parte nula vai para `unassigned` e não para `to_distribute`;
   - `is_new` é verdadeiro só para categoria criada depois do primeiro `gravada_em`;
   - trocar o modelo devolve as categorias para `to_distribute`;
   - aplicar o plano continua gravando a Rota das categorias a distribuir com previsto.
-- [ ] Os testes de `test_mapa.py` e `test_montar.py` que tratavam a sugestão como mapa passam a cobrir a regra nova (AD-061), com o motivo no commit
-- [ ] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+- [x] Os testes de `test_mapa.py` e `test_montar.py` que tratavam a sugestão como mapa passam a cobrir a regra nova (AD-061), com o motivo no commit
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
 
 **Tests**: integration
 **Gate**: quick

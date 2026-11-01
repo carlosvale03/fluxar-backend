@@ -12,7 +12,7 @@ from salario import planejamento
 from salario.models import GastoPlanejado, PadraoDeGasto, PrevistoAjustado
 from transactions.models import ClasseDeDespesa
 
-from .base import SalarioTestCase, categoria, hoje_em, receita
+from .base import SalarioTestCase, categoria, distribuir, hoje_em, receita
 from .test_ids_das_partes import seis_potes
 
 
@@ -29,6 +29,8 @@ class AjusteTestCase(SalarioTestCase):
         self.mercado = categoria(self.a, 'Mercado', classe=essencial)
         self.presentes = categoria(self.a, 'Presentes')
         PadraoDeGasto.objects.create(user=self.a.usuario, categoria=self.mercado, valor=Decimal('400.00'))
+        # As categorias nas partes sugeridas, gravadas (AD-061)
+        distribuir(self.a.usuario)
 
     def previsto(self, nome, ano=2026, mes=11):
         corpo = planejamento.montar(self.a.usuario, ano, mes)

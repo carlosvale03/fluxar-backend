@@ -1,5 +1,7 @@
 """
-Mapa de categorias nas partes (PLANO-01 a PLANO-04).
+Mapa de categorias nas partes (PLANO-01 a PLANO-04). Desde a AD-061, a
+sugestão inicial (PLANO-02, PLANO-03) só vale para as categorias "A
+distribuir", em `sugestoes_de_parte`; o mapa traz só a escolha gravada.
 
 O cadastro já traz as categorias padrão, como Comida, Transporte e Educação
 na classe Essencial e Lazer e Doação na Dispensável.
@@ -28,6 +30,9 @@ class MapaTestCase(SalarioTestCase):
     def mapa(self):
         return planejamento.mapa(self.a.usuario)
 
+    def sugestoes(self):
+        return planejamento.sugestoes_de_parte(self.a.usuario)
+
 
 class SugestaoInicialTests(MapaTestCase):
 
@@ -37,7 +42,7 @@ class SugestaoInicialTests(MapaTestCase):
         self.salvar_plano(plano_50_30_20())
         partes = self.partes()
 
-        mapa = self.mapa()
+        mapa = self.sugestoes()
 
         self.assertEqual(mapa[self.mercado.pk], partes['Essenciais'])
         self.assertEqual(mapa[self.lazer.pk], partes['Dispensáveis'])
@@ -48,7 +53,7 @@ class SugestaoInicialTests(MapaTestCase):
         self.salvar_plano(seis_potes())
         partes = self.partes()
 
-        mapa = self.mapa()
+        mapa = self.sugestoes()
 
         self.assertEqual(mapa[self.educacao.pk], partes['Educação'])
         self.assertEqual(mapa[self.mercado.pk], partes['Necessidades'])
@@ -58,7 +63,7 @@ class SugestaoInicialTests(MapaTestCase):
         self.salvar_plano(seis_potes())
         doacoes = categoria(self.a, 'DOACOES')
 
-        self.assertEqual(self.mapa()[doacoes.pk], self.partes()['Doações'])
+        self.assertEqual(self.sugestoes()[doacoes.pk], self.partes()['Doações'])
 
     def test_classe_sem_parte_correspondente_fica_sem_parte(self):
         self.salvar_plano([parte('Guardar', 'PERCENT', '10.00')])
@@ -68,7 +73,7 @@ class SugestaoInicialTests(MapaTestCase):
         pets = categoria(self.a, 'Ração', classe=propria)
         sem_classe = categoria(self.a, 'Diversos')
 
-        mapa = self.mapa()
+        mapa = self.sugestoes()
 
         self.assertIsNone(mapa[self.mercado.pk])
         self.assertIsNone(mapa[self.lazer.pk])
@@ -82,7 +87,7 @@ class SugestaoInicialTests(MapaTestCase):
         )
         pets = categoria(self.a, 'Ração', classe=propria)
 
-        self.assertIsNone(self.mapa()[pets.pk])
+        self.assertIsNone(self.sugestoes()[pets.pk])
 
     # PLANO-03 --------------------------------------------------------------
 
@@ -93,7 +98,7 @@ class SugestaoInicialTests(MapaTestCase):
             parte('Contas', 'PERCENT', '20.00', 'SALARY_ACCOUNT', reference='ESSENCIAL'),
         ])
 
-        self.assertEqual(self.mapa()[self.mercado.pk], self.partes()['Casa e comida'])
+        self.assertEqual(self.sugestoes()[self.mercado.pk], self.partes()['Casa e comida'])
 
     # PLANO-01 --------------------------------------------------------------
 
@@ -136,14 +141,19 @@ class MoverTests(MapaTestCase):
             list(CategoriaNaParte.objects.values_list('categoria_id', 'parte_id')),
             [(self.mercado.pk, partes['Dispensáveis'])],
         )
-        # As demais seguem a sugestão
-        self.assertEqual(self.mapa()[self.lazer.pk], partes['Dispensáveis'])
-        self.assertEqual(self.mapa()[self.educacao.pk], partes['Essenciais'])
+        # As demais ficam "A distribuir", com a sugestão só para aceitar (AD-061)
+        self.assertIsNone(self.mapa()[self.lazer.pk])
+        self.assertIsNone(self.mapa()[self.educacao.pk])
+        self.assertEqual(self.sugestoes()[self.lazer.pk], partes['Dispensáveis'])
+        self.assertEqual(self.sugestoes()[self.educacao.pk], partes['Essenciais'])
+        self.assertNotIn(self.mercado.pk, self.sugestoes())
 
     def test_mover_para_sem_parte_vale_sobre_a_sugestao(self):
         planejamento.mover(self.a.usuario, self.mercado, None)
 
-        self.assertIsNone(self.mapa()[self.mercado.pk])
+        # "Fora dos potes", não "A distribuir" (PMES-20, AD-061)
+        self.assertEqual(self.mapa()[self.mercado.pk], planejamento.FORA)
+        self.assertNotIn(self.mercado.pk, self.sugestoes())
 
     def test_mover_de_novo_troca_a_mesma_linha(self):
         gestao = GestaoDoSalario.objects.get(user=self.a.usuario)

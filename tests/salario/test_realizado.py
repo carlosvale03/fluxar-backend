@@ -12,7 +12,7 @@ from salario import planejamento
 from salario.models import PadraoDeGasto
 from transactions.models import Category, ClasseDeDespesa
 
-from .base import SalarioTestCase, categoria, despesa, hoje_em, receita
+from .base import SalarioTestCase, categoria, despesa, distribuir, hoje_em, receita
 from .test_ids_das_partes import seis_potes
 
 
@@ -34,6 +34,8 @@ class RealizadoTestCase(SalarioTestCase):
         # Mercado: R$ 460,00 gastos, R$ 160,00 deles na subcategoria Feira
         despesa(self.a, '300.00', date(2026, 11, 3), self.mercado)
         despesa(self.a, '160.00', date(2026, 11, 9), self.feira)
+        # As categorias nas partes sugeridas, gravadas (AD-061)
+        distribuir(self.a.usuario)
 
     def montar(self, mes=11):
         return planejamento.montar(self.a.usuario, 2026, mes)

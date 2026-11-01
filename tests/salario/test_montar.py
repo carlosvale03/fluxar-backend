@@ -12,7 +12,7 @@ from salario import planejamento
 from salario.models import GastoPlanejado, GestaoDoSalario, PadraoDeGasto, PlanoDoMes
 from transactions.models import Category, ClasseDeDespesa
 
-from .base import SalarioTestCase, categoria, despesa, hoje_em, parte, receita
+from .base import SalarioTestCase, categoria, despesa, distribuir, hoje_em, parte, receita
 from .test_ids_das_partes import seis_potes
 
 
@@ -52,6 +52,8 @@ class SeisPotesTests(MontarTestCase):
         super().setUp()
         self.salvar_plano(seis_potes())
         receita(self.a, '4000.00', date(2026, 11, 5))
+        # As categorias nas partes sugeridas, gravadas (AD-061)
+        distribuir(self.a.usuario)
 
     # PLANO-14, PLANO-18 ----------------------------------------------------
 
@@ -135,6 +137,7 @@ class SeisPotesTests(MontarTestCase):
 
     def test_previsto_acima_do_valor_da_parte_devolve_o_excesso(self):
         doacoes = categoria(self.a, 'Doações')
+        distribuir(self.a.usuario)
         self.padrao(doacoes, '320.00')
 
         parte_ = self.parte_por_nome(self.montar(), 'Doações')
@@ -153,6 +156,7 @@ class SeisPotesTests(MontarTestCase):
         planejamento.mover(self.a.usuario, self.mercado, None)
         # Sem parte e sem previsto: fora do grupo
         categoria(self.a, 'Diversos')
+        distribuir(self.a.usuario)
 
         corpo = self.montar()
 
@@ -170,6 +174,7 @@ class SeisPotesTests(MontarTestCase):
         # PLANO-04, PLANO-09 e PLANO-35 precisam delas na tela, fora do grupo e do total
         planejamento.mover(self.a.usuario, self.mercado, None)
         categoria(self.a, 'Diversos')
+        distribuir(self.a.usuario)
 
         corpo = self.montar()
 
@@ -220,6 +225,7 @@ class RegrasDoPlanoTests(MontarTestCase):
 
     def test_sem_total_as_partes_ficam_sem_valor(self):
         self.salvar_plano(seis_potes())
+        distribuir(self.a.usuario)
         self.padrao(self.mercado, '400.00')
 
         corpo = self.montar()

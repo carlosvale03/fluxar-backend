@@ -1,15 +1,19 @@
 """
 Planejamento das partes da Partilha (spec `planejamento-das-partes`).
 
-Mapa de categorias nas partes (PLANO-01 a PLANO-04):
+Mapa de categorias nas partes (PLANO-01 a PLANO-04, PMES-15 a PMES-18,
+AD-061):
 
 - Cada categoria principal de despesa ativa fica em no máximo uma parte do
-  plano salvo; a linha gravada em `CategoriaNaParte` vale, inclusive com a
-  parte nula ("Sem parte").
-- Sem linha gravada, vale a sugestão inicial (PLANO-02): a parte com o mesmo
-  nome da categoria, sem acento e sem caixa; senão, a primeira parte, na
-  ordem do plano, com a referência da classe efetiva da categoria (AD-052,
-  PLANO-03); senão, "Sem parte".
+  plano salvo; a linha gravada em `CategoriaNaParte` vale. A linha com a
+  parte nula é "Fora dos potes" (`FORA`).
+- Sem linha gravada, a categoria está "A distribuir" e não conta em nenhuma
+  parte (PMES-15). A sugestão inicial (PLANO-02) só aparece para aceitar: a
+  parte com o mesmo nome da categoria, sem acento e sem caixa; senão, a
+  primeira parte, na ordem do plano, com a referência da classe efetiva da
+  categoria (AD-052, PLANO-03); senão, nenhuma.
+- A categoria "A distribuir" criada depois da primeira gravação do mapa é
+  nova (PMES-23).
 
 Total do mês e certos (PLANO-20, PLANO-21, PLANO-25, PMES-07, PMES-12,
 PMES-13):
@@ -33,8 +37,9 @@ Plano do mês (PLANO-14, PLANO-18, PLANO-19, PLANO-22, PLANO-23, AD-058):
   gastos planejados.
 - Cada parte mostra o valor, a soma dos previstos das categorias dela, o
   livre (valor menos previsto) e o excesso, quando o previsto passa do valor.
-- As categorias "Sem parte" com previsto maior que zero vêm num grupo
-  próprio, fora do livre das partes.
+- As categorias "Fora dos potes" com previsto maior que zero vêm num grupo
+  próprio, fora do livre das partes (PMES-32); as "A distribuir" vêm em
+  `to_distribute`, com a sugestão de parte (PMES-16, PMES-17).
 
 Aplicação nas Rotas (PLANO-26 a PLANO-30, AD-058):
 
@@ -73,7 +78,7 @@ import logging
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import Min, Q, Sum
 from django.utils import timezone
 from django.db.models.functions import Coalesce
 
@@ -96,6 +101,9 @@ logger = logging.getLogger(__name__)
 ZERO = Decimal('0.00')
 CEM = Decimal('100')
 
+# Categoria com a linha do mapa e a parte nula: "Fora dos potes" (AD-061)
+FORA = 'fora'
+
 # Origens dos certos (PLANO-21)
 RECORRENTE = 'recurring'
 CARTAO_OU_PARCELA = 'card_or_installment'
@@ -116,30 +124,57 @@ def sugestao_inicial(categoria, classe, partes):
     return None
 
 
+def _gravadas(gestao):
+    if gestao is None:
+        return {}
+    return dict(CategoriaNaParte.objects.filter(gestao=gestao).values_list('categoria_id', 'parte_id'))
+
+
 def mapa(usuario, gestao=None, partes=None):
     """
-    `{id da categoria: id da parte | None}` para cada categoria principal de
-    despesa ativa: a escolha gravada ou a sugestão inicial (PLANO-01, PLANO-02).
+    `{id da categoria: id da parte | FORA | None}` para cada categoria
+    principal de despesa ativa: a parte gravada, "Fora dos potes" ou, sem
+    linha, `None` ("A distribuir") (PLANO-01, PMES-15).
     """
     gestao = gestao if gestao is not None else plano.gestao_de(usuario)
-    partes = partes if partes is not None else plano.partes_do_plano(usuario, gestao)
-    gravadas = {}
-    if gestao is not None:
-        gravadas = dict(CategoriaNaParte.objects.filter(gestao=gestao).values_list('categoria_id', 'parte_id'))
-    classes = None
+    gravadas = _gravadas(gestao)
     resultado = {}
     for categoria in categorias_principais(usuario):
-        if categoria.pk in gravadas:
-            resultado[categoria.pk] = gravadas[categoria.pk]
-            continue
-        if classes is None:
-            classes = mapa_de_classes(usuario)
-        resultado[categoria.pk] = sugestao_inicial(categoria, classes.get(categoria.pk), partes)
+        if categoria.pk not in gravadas:
+            resultado[categoria.pk] = None
+        else:
+            resultado[categoria.pk] = gravadas[categoria.pk] if gravadas[categoria.pk] is not None else FORA
     return resultado
 
 
+def sugestoes_de_parte(usuario, gestao=None, partes=None):
+    """`{id da categoria "A distribuir": id da parte sugerida | None}` (PLANO-02, PLANO-03, PMES-17)."""
+    gestao = gestao if gestao is not None else plano.gestao_de(usuario)
+    partes = partes if partes is not None else plano.partes_do_plano(usuario, gestao)
+    gravadas = _gravadas(gestao)
+    sem_linha = [c for c in categorias_principais(usuario) if c.pk not in gravadas]
+    if not sem_linha:
+        return {}
+    classes = mapa_de_classes(usuario)
+    return {c.pk: sugestao_inicial(c, classes.get(c.pk), partes) for c in sem_linha}
+
+
+@transaction.atomic
+def aceitar_sugestoes(usuario):
+    """Grava a parte sugerida das categorias "A distribuir" que têm sugestão; devolve quantas (PMES-18)."""
+    gestao, _ = GestaoDoSalario.objects.get_or_create(user=usuario)
+    gestao = GestaoDoSalario.objects.select_for_update().get(pk=gestao.pk)
+    sugestoes = {c: p for c, p in sugestoes_de_parte(usuario, gestao).items() if p is not None}
+    CategoriaNaParte.objects.bulk_create(
+        [CategoriaNaParte(gestao=gestao, categoria_id=c, parte_id=p) for c, p in sugestoes.items()],
+    )
+    # Só ids e quantidades (AD-019)
+    logger.info('Sugestões de parte aceitas usuario=%s categorias=%s', usuario.pk, len(sugestoes))
+    return len(sugestoes)
+
+
 def mover(usuario, categoria, parte):
-    """Grava a parte da categoria; `parte` nula é "Sem parte" (PLANO-04)."""
+    """Grava a parte da categoria para todos os meses; `parte` nula é "Fora dos potes" (PLANO-04, PMES-20)."""
     gestao, _ = GestaoDoSalario.objects.get_or_create(user=usuario)
     CategoriaNaParte.objects.update_or_create(gestao=gestao, categoria=categoria, defaults={'parte': parte})
     # Só ids (AD-019)
@@ -267,7 +302,7 @@ def _categoria_em_json(linha):
     return {
         'category': str(linha['categoria'].pk),
         'category_name': linha['categoria'].name,
-        'part': str(linha['parte']) if linha['parte'] is not None else None,
+        'part': str(linha['parte']) if linha['parte'] not in (None, FORA) else None,
         'pattern': dinheiro(linha['padrao']) if linha['padrao'] is not None else None,
         'certain_total': dinheiro(linha['soma_dos_certos']),
         'certain': [_certo_em_json(c) for c in linha['certos']],
@@ -303,6 +338,9 @@ def montar(usuario, ano, mes):
     if total is not None:
         valores = {item.parte.pk: item.valor for item in dividir(total, partes).itens}
     linhas = _categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa(usuario, gestao, partes))
+    sugestoes = sugestoes_de_parte(usuario, gestao, partes)
+    nomes_das_partes = {parte.pk: parte.nome for parte in partes}
+    primeira_gravacao = CategoriaNaParte.objects.filter(gestao=gestao).aggregate(primeira=Min('gravada_em'))['primeira']
     gastos = realizado(usuario, ano, mes) if corpo['is_current_month'] else None
     for linha in linhas:
         linha['realizado'] = gastos.get(linha['categoria'].pk, ZERO) if gastos is not None else None
@@ -325,7 +363,22 @@ def montar(usuario, ano, mes):
             **_realizado_em_json(soma_do_realizado(das_categorias), previsto),
             'categories': [_categoria_em_json(linha) for linha in das_categorias],
         })
-    sem_parte = [linha for linha in linhas if linha['parte'] is None and linha['previsto'] > 0]
+    fora = [linha for linha in linhas if linha['parte'] == FORA]
+    sem_parte = [linha for linha in fora if linha['previsto'] > 0]
+    # Com previsto primeiro, cada grupo por nome (PMES-16)
+    a_distribuir = sorted(
+        (linha for linha in linhas if linha['parte'] is None), key=lambda linha: linha['previsto'] <= 0,
+    )
+
+    def a_distribuir_em_json(linha):
+        sugerida = sugestoes.get(linha['categoria'].pk)
+        return {
+            **_categoria_em_json(linha),
+            'suggested_part': {'id': str(sugerida), 'name': nomes_das_partes[sugerida]} if sugerida else None,
+            # Criada depois da primeira gravação do mapa (PMES-23)
+            'is_new': primeira_gravacao is not None and linha['categoria'].created_at > primeira_gravacao,
+        }
+
     previsto_sem_parte = sum((linha['previsto'] for linha in sem_parte), ZERO)
     esperado = (
         dinheiro(plano_do_mes.valor_esperado)
@@ -349,10 +402,10 @@ def montar(usuario, ano, mes):
             **_realizado_em_json(soma_do_realizado(sem_parte), previsto_sem_parte),
             'categories': [_categoria_em_json(linha) for linha in sem_parte],
             # Fora do grupo e do total (PLANO-23), mas na tela para receber parte, padrão ou planejado
-            'without_forecast': [
-                _categoria_em_json(linha) for linha in linhas if linha['parte'] is None and linha['previsto'] <= 0
-            ],
+            'without_forecast': [_categoria_em_json(linha) for linha in fora if linha['previsto'] <= 0],
         },
+        # Sem escolha gravada: fora de todos os potes até o usuário escolher (PMES-15 a PMES-17, PMES-23)
+        'to_distribute': [a_distribuir_em_json(linha) for linha in a_distribuir],
     }
 
 

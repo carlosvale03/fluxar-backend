@@ -15,7 +15,7 @@ from salario.models import CategoriaNaParte, GestaoDoSalario, PadraoDeGasto, Pla
 from tests.permissoes.base import fechar, liberacao_de_testes
 from transactions.models import ClasseDeDespesa
 
-from .base import SalarioTestCase, categoria, hoje_em, plano_50_30_20, receita
+from .base import SalarioTestCase, categoria, distribuir, hoje_em, plano_50_30_20, receita
 
 URL_MAPA = '/api/salary/category-parts/'
 URL_PLANO_DO_MES = '/api/salary/month-plan/'
@@ -60,6 +60,8 @@ class LeituraTests(ApiPlanoDoMesTestCase):
 
     def test_mostra_o_total_as_partes_o_previsto_e_o_livre(self):
         receita(self.a, '4000.00', date(2026, 11, 5))
+        # As categorias nas partes sugeridas, gravadas (AD-061)
+        distribuir(self.a.usuario)
 
         corpo = self.plano(year=2026, month=11)
 
