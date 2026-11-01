@@ -355,6 +355,10 @@ def montar(usuario, ano, mes):
             'forecast_total': dinheiro(previsto_sem_parte),
             **_realizado_em_json(soma_do_realizado(sem_parte), previsto_sem_parte),
             'categories': [_categoria_em_json(linha) for linha in sem_parte],
+            # Fora do grupo e do total (PLANO-23), mas na tela para receber parte, padrão ou planejado
+            'without_forecast': [
+                _categoria_em_json(linha) for linha in linhas if linha['parte'] is None and linha['previsto'] <= 0
+            ],
         },
     }
 

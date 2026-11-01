@@ -166,6 +166,22 @@ class SeisPotesTests(MontarTestCase):
         self.assertEqual(necessidades['free'], '2200.00')
         self.assertNotIn('Mercado', [c['category_name'] for p in corpo['parts'] for c in p['categories']])
 
+    def test_categorias_sem_parte_e_sem_previsto_vem_a_parte_para_receber_parte_ou_padrao(self):
+        # PLANO-04, PLANO-09 e PLANO-35 precisam delas na tela, fora do grupo e do total
+        planejamento.mover(self.a.usuario, self.mercado, None)
+        categoria(self.a, 'Diversos')
+
+        corpo = self.montar()
+
+        self.assertEqual(corpo['unassigned']['categories'], [])
+        self.assertEqual(corpo['unassigned']['forecast_total'], '0.00')
+        sem_previsto = {c['category_name']: c for c in corpo['unassigned']['without_forecast']}
+        self.assertEqual(
+            {nome: (c['forecast'], c['part']) for nome, c in sem_previsto.items() if nome in ('Diversos', 'Mercado')},
+            {'Diversos': ('0.00', None), 'Mercado': ('0.00', None)},
+        )
+        self.assertNotIn('Saúde', sem_previsto)
+
     # Edge Cases ------------------------------------------------------------
 
     def test_categoria_desativada_fica_fora(self):
