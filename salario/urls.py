@@ -22,4 +22,6 @@ urlpatterns = [
         'salary/spending-patterns/<uuid:category_id>/dismiss/', views.SpendingPatternDismissView.as_view(),
         name='salary-spending-pattern-dismiss',
     ),
+    path('salary/category-parts/', views.CategoryPartsView.as_view(), name='salary-category-parts'),
+    path('salary/month-plan/', views.MonthPlanView.as_view(), name='salary-month-plan'),
 ]

@@ -15,16 +15,18 @@ from rest_framework.views import APIView
 from core.filtros import ParametrosConhecidosMixin
 from core.travas import RecursoLiberado
 from core.valores import dinheiro
+from reports import regras
 from transactions.models import Category
 
-from . import divisao, padroes, plano
+from . import divisao, padroes, planejamento, plano
 from .calculo import dividir
 from .models import DivisaoDoSalario
 from .modelos import MODELOS, REGRA_DOS_MODELOS
 from .referencias import referencias
 from .serializers import (
-    DivisionCreateSerializer, DivisionPreviewSerializer, PlanSerializer, SalaryCategoriesSerializer,
-    SimulateSerializer, SpendingPatternSerializer, conferir_soma,
+    CategoryPartSerializer, DivisionCreateSerializer, DivisionPreviewSerializer, MonthPlanSerializer,
+    MonthQuerySerializer, PlanSerializer, SalaryCategoriesSerializer, SimulateSerializer,
+    SpendingPatternSerializer, conferir_mes, conferir_soma,
 )
 
 PERMISSOES = [permissions.IsAuthenticated, RecursoLiberado('gestao_do_salario')]
@@ -277,3 +279,45 @@ class SpendingPatternDismissView(APIView):
     def post(self, request, category_id):
         padroes.recusar(request.user, categoria_do_endereco(request, category_id))
         return Response(padroes.padroes_em_json(request.user))
+
+
+class CategoryPartsView(APIView):
+    """
+    `PUT /salary/category-parts/`: grava a parte de uma categoria com
+    `{category, part}`, `part` nulo para "Sem parte" (PLANO-04). Devolve a
+    escolha gravada; o plano do mês recalculado vem do `GET /salary/month-plan/`.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def put(self, request):
+        dados = validar(CategoryPartSerializer, request)
+        parte = dados['part']
+        planejamento.mover(request.user, dados['category'], parte)
+        return Response({'category': str(dados['category'].pk), 'part': str(parte.pk) if parte else None})
+
+
+class MonthPlanView(ParametrosConhecidosMixin, APIView):
+    """
+    `GET /salary/month-plan/?year=&month=`: o plano de qualquer mês, por
+    padrão o atual (PLANO-14 a PLANO-25, PLANO-32 a PLANO-34).
+
+    `PUT /salary/month-plan/`: grava o valor esperado do mês com `{year,
+    month, expected_amount}` (PLANO-17), só no mês atual e no seguinte
+    (PLANO-25). Devolve o plano do mês, como o `GET`.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+    parametros_permitidos = frozenset({'year', 'month'})
+
+    def get(self, request):
+        serializer = MonthQuerySerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        ano, mes = regras.mes_atual()
+        ano = serializer.validated_data.get('year', ano)
+        mes = serializer.validated_data.get('month', mes)
+        return Response(planejamento.montar(request.user, ano, mes))
+
+    def put(self, request):
+        dados = validar(MonthPlanSerializer, request)
+        conferir_mes(dados, planejamento.meses_planejaveis())
+        planejamento.informar_valor_esperado(request.user, dados['year'], dados['month'], dados['expected_amount'])
+        return Response(planejamento.montar(request.user, dados['year'], dados['month']))

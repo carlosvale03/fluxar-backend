@@ -35,6 +35,8 @@ CEM = Decimal('100')
 # Padrão de gasto, previsto e valor esperado do mês (PLANO-10)
 VALOR_FORA_DO_INTERVALO = 'Informe um valor entre zero e R$ 9.999.999.999,99.'
 VALOR_MAXIMO = Decimal('9999999999.99')
+# Escrita no plano de um mês fora do atual e do seguinte (PLANO-25)
+MES_NAO_PLANEJAVEL = 'Só o mês atual e o seguinte podem ser planejados.'
 
 
 def conta_disponivel(conta):
@@ -200,3 +202,41 @@ def campo_de_valor_do_plano(**kwargs):
 class SpendingPatternSerializer(serializers.Serializer):
     """O valor mensal do padrão de gasto de uma categoria (PLANO-09, PLANO-10)."""
     value = campo_de_valor_do_plano()
+
+
+class CategoryPartSerializer(serializers.Serializer):
+    """
+    A parte de uma categoria principal de despesa ativa; `part` nulo é "Sem
+    parte" (PLANO-04). Categoria e parte só do usuário (AD-010).
+    """
+    category = OwnedPrimaryKeyRelatedField(
+        queryset=Category.objects.filter(type='EXPENSE', is_active=True, parent__isnull=True),
+        not_found_message=CATEGORIA_NAO_ENCONTRADA,
+    )
+    part = OwnedPrimaryKeyRelatedField(
+        queryset=ParteDoPlano.objects.all(), owner_field='gestao__user', not_found_message=PARTE_NAO_ENCONTRADA,
+        allow_null=True,
+    )
+
+
+class MonthSerializer(serializers.Serializer):
+    """O mês de um plano: `year` e `month` (PLANO-25)."""
+    year = serializers.IntegerField(min_value=2000, max_value=9999)
+    month = serializers.IntegerField(min_value=1, max_value=12)
+
+
+class MonthQuerySerializer(MonthSerializer):
+    """O mês lido pelo `GET`; sem ele, vale o mês atual."""
+    year = serializers.IntegerField(min_value=2000, max_value=9999, required=False)
+    month = serializers.IntegerField(min_value=1, max_value=12, required=False)
+
+
+class MonthPlanSerializer(MonthSerializer):
+    """O valor esperado do mês, usado como total sem salário nem histórico (PLANO-17); nulo apaga."""
+    expected_amount = campo_de_valor_do_plano(allow_null=True)
+
+
+def conferir_mes(dados, planejaveis):
+    """Recusa com 400 `{detail}` a escrita num mês que não é o atual nem o seguinte (PLANO-25)."""
+    if (dados['year'], dados['month']) not in planejaveis:
+        raise serializers.ValidationError({'detail': MES_NAO_PLANEJAVEL})

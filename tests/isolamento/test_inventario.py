@@ -73,6 +73,8 @@ ESPERADAS = {
     ('salario.serializers.PlanSerializer', 'salary_categories'),
     ('salario.serializers.DivisionPreviewSerializer', 'receipt'),
     ('salario.serializers.DivisionCreateSerializer', 'receipt'),
+    ('salario.serializers.CategoryPartSerializer', 'category'),
+    ('salario.serializers.CategoryPartSerializer', 'part'),
 }
 
 

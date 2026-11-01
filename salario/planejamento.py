@@ -396,6 +396,16 @@ def _plano_do_mes_travado(usuario, ano, mes):
     return PlanoDoMes.objects.select_for_update().get(gestao=gestao, ano=ano, mes=mes)
 
 
+@transaction.atomic
+def informar_valor_esperado(usuario, ano, mes, valor):
+    """Grava o valor esperado do mês, o total quando não há salário nem histórico (PLANO-17)."""
+    plano_do_mes = _plano_do_mes_travado(usuario, ano, mes)
+    plano_do_mes.valor_esperado = valor
+    plano_do_mes.save(update_fields=['valor_esperado'])
+    # Só ids (AD-019)
+    logger.info('Valor esperado do mês informado usuario=%s mes=%s-%s', usuario.pk, ano, mes)
+
+
 def _gravar_rota(usuario, categoria, ano, mes, limite):
     """Grava o limite da Rota do mês; limite zero ou menor exclui a Rota (PLANO-30)."""
     if limite > 0:

@@ -343,8 +343,8 @@ T13 → T18 → T19
 
 **Done when**:
 
-- [ ] Testes de API: mover categoria grava e o `GET` reflete; parte ou categoria de outro usuário responde 400 igual a inexistente; `GET` de um mês passado responde 200; `PUT` em mês passado responde 400 com "Só o mês atual e o seguinte podem ser planejados."; parâmetro desconhecido responde 400 (AD-022); `gestao_do_salario` travado responde 403
-- [ ] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+- [x] Testes de API: mover categoria grava e o `GET` reflete; parte ou categoria de outro usuário responde 400 igual a inexistente; `GET` de um mês passado responde 200; `PUT` em mês passado responde 400 com "Só o mês atual e o seguinte podem ser planejados."; parâmetro desconhecido responde 400 (AD-022); `gestao_do_salario` travado responde 403
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
 
 **Tests**: integration
 **Gate**: quick
