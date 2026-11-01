@@ -19,6 +19,8 @@ TRANSACAO_NAO_ENCONTRADA = 'Transação não encontrada.'
 # O recebimento a dividir: o de outro usuário recebe a mesma mensagem do que
 # não é um salário recebido (SALARIO-40)
 RECEBIMENTO_NAO_ENCONTRADO = 'Escolha um salário recebido para dividir.'
+# Uma parte do plano de divisão salvo (PLANO-05, AD-059)
+PARTE_NAO_ENCONTRADA = 'Parte não encontrada.'
 
 
 def _buscar(queryset, pk):

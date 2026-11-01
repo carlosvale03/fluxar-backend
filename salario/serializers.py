@@ -16,14 +16,15 @@ from rest_framework import serializers
 
 from accounts.models import Account
 from core.fields import (
-    CATEGORIA_NAO_ENCONTRADA, CONTA_NAO_ENCONTRADA, META_NAO_ENCONTRADA, RECEBIMENTO_NAO_ENCONTRADO,
+    CATEGORIA_NAO_ENCONTRADA, CONTA_NAO_ENCONTRADA, META_NAO_ENCONTRADA, PARTE_NAO_ENCONTRADA,
+    RECEBIMENTO_NAO_ENCONTRADO,
     OwnedPrimaryKeyRelatedField,
 )
 from core.valores import CENTAVO, validar_valor_positivo
 from goals.models import Goal
 from transactions.models import Category, Transaction
 
-from .models import CONTA, CONTA_DO_SALARIO, DISPENSAVEL, ESSENCIAL, FIXO, META, PERCENTUAL
+from .models import CONTA, CONTA_DO_SALARIO, DISPENSAVEL, ESSENCIAL, FIXO, META, PERCENTUAL, ParteDoPlano
 
 DESTINO_INDISPONIVEL = 'Escolha uma conta ativa ou uma meta ativa.'
 SOMA_ACIMA_DE_100 = 'A soma dos percentuais passa de 100%.'
@@ -52,7 +53,15 @@ def meta_do_cofrinho(conta):
 
 
 class PlanPartSerializer(serializers.Serializer):
-    """Uma parte do plano: nome, regra e destino (SALARIO-04, SALARIO-05)."""
+    """
+    Uma parte do plano: nome, regra e destino (SALARIO-04, SALARIO-05). O `id`
+    opcional é o de uma parte do plano salvo do próprio usuário, que é
+    atualizada no lugar (PLANO-05, AD-059).
+    """
+    id = OwnedPrimaryKeyRelatedField(
+        queryset=ParteDoPlano.objects.all(), owner_field='gestao__user', not_found_message=PARTE_NAO_ENCONTRADA,
+        allow_null=True, required=False, default=None,
+    )
     name = serializers.CharField(max_length=60)
     rule_type = serializers.ChoiceField(choices=[FIXO, PERCENTUAL])
     value = serializers.DecimalField(max_digits=12, decimal_places=2)

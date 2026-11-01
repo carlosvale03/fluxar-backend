@@ -214,8 +214,8 @@ Each requirement gets a unique ID for tracking across design, tasks, and validat
 | PLANO-02 | P1: Categorias nas partes | - | Pending |
 | PLANO-03 | P1: Categorias nas partes | - | Pending |
 | PLANO-04 | P1: Categorias nas partes | - | Pending |
-| PLANO-05 | P1: Categorias nas partes | - | Pending |
-| PLANO-06 | P1: Categorias nas partes | T1 | Implementing |
+| PLANO-05 | P1: Categorias nas partes | T2 | Implementing |
+| PLANO-06 | P1: Categorias nas partes | T2 | Implementing |
 | PLANO-07 | P1: Padrões de gasto | - | Pending |
 | PLANO-08 | P1: Padrões de gasto | - | Pending |
 | PLANO-09 | P1: Padrões de gasto | - | Pending |

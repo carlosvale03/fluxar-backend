@@ -122,9 +122,9 @@ T13 → T18 → T19
 
 **Done when**:
 
-- [ ] Testes: salvar com os mesmos ids mantém os ids e o mapa; salvar sem nenhum id antigo apaga o mapa (PLANO-05); salvar sem uma das partes deixa as categorias dela "Sem parte" (PLANO-06); `id` de parte de outro usuário responde 400 igual a inexistente
-- [ ] Os testes existentes de `tests/salario` continuam passando sem mudança de asserção
-- [ ] Gate check passes: `docker compose exec -T backend python manage.py test --noinput`
+- [x] Testes: salvar com os mesmos ids mantém os ids e o mapa; salvar sem nenhum id antigo apaga o mapa (PLANO-05); salvar sem uma das partes deixa as categorias dela "Sem parte" (PLANO-06); `id` de parte de outro usuário responde 400 igual a inexistente
+- [x] Os testes existentes de `tests/salario` continuam passando sem mudança de asserção
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test --noinput`
 
 **Tests**: integration
 **Gate**: full

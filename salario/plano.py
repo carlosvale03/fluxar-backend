@@ -1,6 +1,9 @@
 """
 O plano de divisão do usuário e as categorias de salário (SALARIO-04 a
 SALARIO-07, SALARIO-12 a SALARIO-14).
+
+Salvar o plano mantém os ids das partes enviadas com `id` (PLANO-05,
+PLANO-06, AD-059): o mapa de categorias nas partes aponta para elas.
 """
 import logging
 
@@ -11,7 +14,7 @@ from core.valores import dinheiro
 from goals.services import GoalService
 from transactions.models import Category
 
-from .models import CONTA, CONTA_DO_SALARIO, META, GestaoDoSalario, ParteDoPlano
+from .models import CONTA, CONTA_DO_SALARIO, META, CategoriaNaParte, GestaoDoSalario, ParteDoPlano
 
 logger = logging.getLogger(__name__)
 
@@ -69,20 +72,43 @@ def nome_do_destino(tipo, conta, meta):
 @transaction.atomic
 def salvar_plano(usuario, partes, categorias=None):
     """
-    Substitui as partes do plano pelas `partes`, na ordem da lista
-    (SALARIO-07, SALARIO-12), e, com `categorias`, as categorias de salário
-    (SALARIO-14). Cada parte é o `validated_data` do `PlanPartSerializer`.
+    Grava as `partes` do plano, na ordem da lista (SALARIO-07, SALARIO-12),
+    e, com `categorias`, as categorias de salário (SALARIO-14). Cada parte é
+    o `validated_data` do `PlanPartSerializer`.
+
+    A parte com o `id` de uma parte salva é atualizada no lugar; a sem `id`
+    é criada; as salvas que não vieram são excluídas, e as categorias delas
+    ficam "Sem parte" (PLANO-06). Quando nenhuma parte salva continua (troca
+    de modelo), o mapa de categorias é apagado e volta para a sugestão
+    inicial; os padrões de gasto ficam (PLANO-05, AD-059).
     """
     gestao, _ = GestaoDoSalario.objects.select_for_update().get_or_create(user=usuario)
-    gestao.partes.all().delete()
-    ParteDoPlano.objects.bulk_create([
-        ParteDoPlano(
-            gestao=gestao, ordem=ordem, nome=parte['name'], tipo_de_regra=parte['rule_type'],
-            valor=parte['value'], tipo_de_destino=parte.get('destination_type'),
-            conta=parte.get('account'), meta=parte.get('goal'), referencia=parte.get('reference') or '',
-        )
-        for ordem, parte in enumerate(partes)
-    ])
+    salvas = {p.pk: p for p in gestao.partes.all()}
+    mantidas, novas = [], []
+    for ordem, dados in enumerate(partes):
+        enviada = dados.get('id')
+        existente = salvas.get(enviada.pk) if enviada is not None else None
+        if existente is not None and existente not in mantidas:
+            mantidas.append(existente)
+        else:
+            existente = ParteDoPlano(gestao=gestao)
+            novas.append(existente)
+        existente.ordem = ordem
+        existente.nome = dados['name']
+        existente.tipo_de_regra = dados['rule_type']
+        existente.valor = dados['value']
+        existente.tipo_de_destino = dados.get('destination_type')
+        existente.conta = dados.get('account')
+        existente.meta = dados.get('goal')
+        existente.referencia = dados.get('reference') or ''
+
+    if salvas and not mantidas:
+        CategoriaNaParte.objects.filter(gestao=gestao).delete()
+    gestao.partes.exclude(pk__in=[p.pk for p in mantidas]).delete()
+    ParteDoPlano.objects.bulk_update(
+        mantidas, ['ordem', 'nome', 'tipo_de_regra', 'valor', 'tipo_de_destino', 'conta', 'meta', 'referencia'],
+    )
+    ParteDoPlano.objects.bulk_create(novas)
     gestao.plano_salvo = True
     campos = ['plano_salvo', 'atualizada_em']
     if categorias is not None:
