@@ -124,6 +124,16 @@ class SugestaoTests(PadroesTestCase):
         self.assertEqual(sugestoes['Mercado']['suggested_value'], '151.00')
         self.assertNotIn('Lazer', sugestoes)
 
+    def test_com_1_mes_de_historico_sugere_com_gasto_nesse_mes(self):
+        despesa(self.a, '120.00', OUT, self.mercado)
+
+        resposta = padroes.padroes_em_json(self.a.usuario)
+        sugestoes = {s['category_name']: s for s in resposta['suggestions']}
+
+        self.assertEqual(resposta['months_used'], 1)
+        self.assertEqual(sugestoes['Mercado']['suggested_value'], '120.00')
+        self.assertEqual(sugestoes['Mercado']['months_with_spending'], 1)
+
     def test_sem_historico_nao_ha_sugestao(self):
         resposta = padroes.padroes_em_json(self.a.usuario)
 
