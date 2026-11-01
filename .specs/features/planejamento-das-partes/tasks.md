@@ -319,8 +319,8 @@ T13 → T18 → T19
 
 **Done when**:
 
-- [ ] Testes de API: lista com salvos e sugestões; `PUT` com R$ -1 e com R$ 10.000.000.000,00 responde 400 com "Informe um valor entre zero e R$ 9.999.999.999,99." no campo `value` (PLANO-10); categoria de outro usuário responde 404; `orcamentos` travado responde 403 (PLANO-31); recusar some da lista
-- [ ] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+- [x] Testes de API: lista com salvos e sugestões; `PUT` com R$ -1 e com R$ 10.000.000.000,00 responde 400 com "Informe um valor entre zero e R$ 9.999.999.999,99." no campo `value` (PLANO-10); categoria de outro usuário responde 404; `orcamentos` travado responde 403 (PLANO-31); recusar some da lista
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
 
 **Tests**: integration
 **Gate**: quick

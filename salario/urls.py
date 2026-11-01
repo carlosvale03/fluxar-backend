@@ -13,4 +13,13 @@ urlpatterns = [
     path('salary/divisions/', views.SalaryDivisionsView.as_view(), name='salary-divisions'),
     path('salary/divisions/<uuid:pk>/', views.SalaryDivisionDetailView.as_view(), name='salary-division-detail'),
     path('salary/divisions/<uuid:pk>/undo/', views.SalaryDivisionUndoView.as_view(), name='salary-division-undo'),
+    path('salary/spending-patterns/', views.SpendingPatternsView.as_view(), name='salary-spending-patterns'),
+    path(
+        'salary/spending-patterns/<uuid:category_id>/', views.SpendingPatternView.as_view(),
+        name='salary-spending-pattern',
+    ),
+    path(
+        'salary/spending-patterns/<uuid:category_id>/dismiss/', views.SpendingPatternDismissView.as_view(),
+        name='salary-spending-pattern-dismiss',
+    ),
 ]

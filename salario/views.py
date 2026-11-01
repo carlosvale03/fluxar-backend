@@ -1,6 +1,7 @@
 """
 Rotas da gestão do salário, todas travadas pelo recurso `gestao_do_salario`
-(SALARIO-16, PERM-15).
+(SALARIO-16, PERM-15). As do planejamento das partes exigem também o recurso
+`orcamentos`, porque o plano do mês vira as Rotas (PLANO-31).
 """
 import uuid
 from types import SimpleNamespace
@@ -14,18 +15,20 @@ from rest_framework.views import APIView
 from core.filtros import ParametrosConhecidosMixin
 from core.travas import RecursoLiberado
 from core.valores import dinheiro
+from transactions.models import Category
 
-from . import divisao, plano
+from . import divisao, padroes, plano
 from .calculo import dividir
 from .models import DivisaoDoSalario
 from .modelos import MODELOS, REGRA_DOS_MODELOS
 from .referencias import referencias
 from .serializers import (
     DivisionCreateSerializer, DivisionPreviewSerializer, PlanSerializer, SalaryCategoriesSerializer,
-    SimulateSerializer, conferir_soma,
+    SimulateSerializer, SpendingPatternSerializer, conferir_soma,
 )
 
 PERMISSOES = [permissions.IsAuthenticated, RecursoLiberado('gestao_do_salario')]
+PERMISSOES_DO_PLANEJAMENTO = PERMISSOES + [RecursoLiberado('orcamentos')]
 SO_DESFAZIVEIS = 'Use undoable=true: só as divisões que ainda podem ser desfeitas são listadas.'
 
 
@@ -228,3 +231,49 @@ class SalaryDivisionUndoView(APIView):
     def post(self, request, pk):
         registro = divisao.desfazer(request.user, pk)
         return Response(divisao.divisao_em_json(registro))
+
+
+def categoria_do_endereco(request, category_id):
+    """
+    A categoria principal de despesa ativa do usuário, pelo endereço; a de
+    outro usuário recebe 404, igual a uma inexistente (AD-010).
+    """
+    return get_object_or_404(
+        Category, pk=category_id, user=request.user, type='EXPENSE', parent__isnull=True, is_active=True,
+    )
+
+
+class SpendingPatternsView(ParametrosConhecidosMixin, APIView):
+    """`GET /salary/spending-patterns/`: os padrões salvos com a média ao lado e as sugestões (PLANO-07, PLANO-11)."""
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def get(self, request):
+        return Response(padroes.padroes_em_json(request.user))
+
+
+class SpendingPatternView(APIView):
+    """
+    `PUT /salary/spending-patterns/<category_id>/`: cria ou atualiza o padrão
+    da categoria com `{value}` (PLANO-09, PLANO-10). `DELETE` apaga o padrão.
+    As duas devolvem os padrões, como o `GET`.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def put(self, request, category_id):
+        categoria = categoria_do_endereco(request, category_id)
+        dados = validar(SpendingPatternSerializer, request)
+        padroes.salvar(request.user, categoria, dados['value'])
+        return Response(padroes.padroes_em_json(request.user))
+
+    def delete(self, request, category_id):
+        padroes.excluir(request.user, categoria_do_endereco(request, category_id))
+        return Response(padroes.padroes_em_json(request.user))
+
+
+class SpendingPatternDismissView(APIView):
+    """`POST /salary/spending-patterns/<category_id>/dismiss/`: recusa a sugestão da categoria (PLANO-12)."""
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def post(self, request, category_id):
+        padroes.recusar(request.user, categoria_do_endereco(request, category_id))
+        return Response(padroes.padroes_em_json(request.user))

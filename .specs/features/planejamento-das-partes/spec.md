@@ -216,12 +216,12 @@ Each requirement gets a unique ID for tracking across design, tasks, and validat
 | PLANO-04 | P1: Categorias nas partes | T4 | Implementing |
 | PLANO-05 | P1: Categorias nas partes | T2 | Implementing |
 | PLANO-06 | P1: Categorias nas partes | T1, T2 | Implementing |
-| PLANO-07 | P1: Padrões de gasto | T3 | Implementing |
+| PLANO-07 | P1: Padrões de gasto | T3, T10 | Implementing |
 | PLANO-08 | P1: Padrões de gasto | T3 | Implementing |
-| PLANO-09 | P1: Padrões de gasto | T3 | Implementing |
-| PLANO-10 | P1: Padrões de gasto | - | Pending |
+| PLANO-09 | P1: Padrões de gasto | T3, T10 | Implementing |
+| PLANO-10 | P1: Padrões de gasto | T10 | Implementing |
 | PLANO-11 | P1: Padrões de gasto | T3 | Implementing |
-| PLANO-12 | P1: Padrões de gasto | T3 | Implementing |
+| PLANO-12 | P1: Padrões de gasto | T3, T10 | Implementing |
 | PLANO-13 | P1: Padrões de gasto | T3 | Implementing |
 | PLANO-14 | P1: Plano do mês | T6 | Implementing |
 | PLANO-15 | P1: Plano do mês | T5 | Implementing |
@@ -240,7 +240,7 @@ Each requirement gets a unique ID for tracking across design, tasks, and validat
 | PLANO-28 | P1: O plano vira as Rotas | T7 | Implementing |
 | PLANO-29 | P1: O plano vira as Rotas | T7 | Implementing |
 | PLANO-30 | P1: O plano vira as Rotas | T7 | Implementing |
-| PLANO-31 | P1: O plano vira as Rotas | - | Pending |
+| PLANO-31 | P1: O plano vira as Rotas | T10 | Implementing |
 | PLANO-32 | P2: Previsto e realizado no mês | T9 | Implementing |
 | PLANO-33 | P2: Previsto e realizado no mês | T9 | Implementing |
 | PLANO-34 | P2: Previsto e realizado no mês | T9 | Implementing |

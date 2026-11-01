@@ -32,6 +32,9 @@ VALOR_FIXO_MINIMO = 'O valor fixo deve ser de pelo menos R$ 0,01.'
 PERCENTUAL_FORA_DO_INTERVALO = 'O percentual deve ficar entre 0,01% e 100%.'
 CAMPO_OBRIGATORIO = 'Este campo é obrigatório.'
 CEM = Decimal('100')
+# Padrão de gasto, previsto e valor esperado do mês (PLANO-10)
+VALOR_FORA_DO_INTERVALO = 'Informe um valor entre zero e R$ 9.999.999.999,99.'
+VALOR_MAXIMO = Decimal('9999999999.99')
 
 
 def conta_disponivel(conta):
@@ -180,3 +183,20 @@ class DivisionCreateSerializer(DivisionPreviewSerializer):
     expected_total = serializers.DecimalField(
         max_digits=12, decimal_places=2, required=False, allow_null=True, default=None,
     )
+
+
+def campo_de_valor_do_plano(**kwargs):
+    """
+    Valor de zero a R$ 9.999.999.999,99 com duas casas: o negativo e o que
+    passa do limite recebem a mesma mensagem no campo (PLANO-10).
+    """
+    mensagens = {chave: VALOR_FORA_DO_INTERVALO for chave in ('min_value', 'max_value', 'max_digits', 'max_whole_digits')}
+    return serializers.DecimalField(
+        max_digits=20, decimal_places=2, min_value=Decimal('0'), max_value=VALOR_MAXIMO,
+        error_messages=mensagens, **kwargs,
+    )
+
+
+class SpendingPatternSerializer(serializers.Serializer):
+    """O valor mensal do padrão de gasto de uma categoria (PLANO-09, PLANO-10)."""
+    value = campo_de_valor_do_plano()
