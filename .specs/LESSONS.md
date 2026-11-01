@@ -158,6 +158,12 @@ Seen once or not yet corroborated. Tracked, not trusted.
 - evidence: F4 src/components/salario/PlanoDoMes.tsx:177 (frontend-tests)
 - last seen: 2026-11-01T18:47:53Z
 
+### L-025 - Assert the complete set of options a container passes to its child forms, with one item from each source list, not only the item from the newest source
+- signal: `surviving_mutant` · recurrence: 1 feature(s) · scope: `frontend-tests` · harmful: 0
+- features: planejamento-das-partes
+- evidence: validation.md iteração 3: mutantes F8 e F9 (PlanoDoMes.tsx:175, :176) (frontend-tests)
+- last seen: 2026-11-01T19:24:41Z
+
 ## Quarantined (failed when applied - ignore)
 
 A confirmed lesson that recurred alongside failure. Kept for the maintainer to review.

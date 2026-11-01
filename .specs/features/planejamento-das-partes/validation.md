@@ -1,14 +1,95 @@
 # Planejamento das partes Validation
 
-**Verdict: FAIL**
-**Result**: FAIL
+**Verdict: PASS**
+**Result**: PASS
 
 **Date**: 2026-11-01
 **Spec**: `.specs/features/planejamento-das-partes/spec.md`
 **Verifier**: independente (autor ≠ verificador), sensor leve
-**Iteração**: 3 de 3 (limite atingido; escalado ao usuário)
+**Iteração**: 4 (autorizada pelo usuário além do limite de 3)
 
-## Iteração 3
+## Iteração 4
+
+O veredito é PASS. O commit `946ef87` do frontend troca o teste da iteração 3 por dois testes que exigem a lista completa de categorias que o `PlanoDoMes` passa ao formulário de gasto planejado e ao painel de padrões. Os mutantes F4, F8 e F9 agora morrem pelos dois testes, e as três mutações novas de comportamento da spec (só leitura, plano aplicado, recurso travado pela API) também morrem. Sobreviveu só F10, que tira a ordenação alfabética das opções; a spec não define ordem, então não é falha de AC (registrado como Minor).
+
+### Diff ranges
+
+| Repo | Range | HEAD | Commits |
+| ---- | ----- | ---- | ------- |
+| fluxar-backend | `docs/spec-planejamento-das-partes..feat/planejamento-das-partes` | `f6e9ac5` | 20 (depois de `54f5266` só `f6e9ac5`, que muda apenas este `validation.md`) |
+| fluxar-frontend | `development..feat/planejamento-das-partes` | `946ef87` | 11 (novo: `946ef87`, só `tests/salario/plano-do-mes.test.tsx`) |
+
+### Testes novos (gap F8/F9 da iteração 3)
+
+Fixture em `tests/salario/plano-do-mes.test.tsx:149` a `:159` (frontend): "Mercado" numa parte (`categoriaDoMes` com `part: "p-nec"`, `:68`), "Pet" em `unassigned.categories` com padrão e previsto de R$ 150,00 (`:150`) e "Presentes" em `unassigned.without_forecast` com `part: null`, `pattern: null` e `forecast: "0.00"` (`:151`). Os padrões de gasto vêm vazios (`:157`), então nenhuma categoria sai do painel por já ter padrão.
+
+- `tests/salario/plano-do-mes.test.tsx:164`: abre "Novo gasto planejado" pela seção, clica em "Categoria" e espera `expect(await opcoes()).toEqual(TODAS)` (`:171`), com `TODAS = ["Mercado", "Pet", "Presentes"]` (`:147`). Resultado da spec PLANO-35: o usuário inclui um gasto planejado em qualquer categoria do mês.
+- `tests/salario/plano-do-mes.test.tsx:174`: abre "Padrões de gasto", clica em "Categoria do novo padrão" e espera a mesma lista exata (`:180`). Resultado da spec PLANO-09: criar um padrão para outra categoria.
+
+Os dois asserem o que o usuário vê (as opções do combobox pelo papel `option`), não a forma do array montado no componente. Com `toEqual` na lista exata, uma categoria a mais (duplicada, por exemplo) ou faltando também quebra o teste. Fecha o Minor da iteração 3: o título fala dos padrões, e agora o painel de padrões é aberto.
+
+### Revisão adversarial do restante de `PlanoDoMes.tsx`
+
+| Caminho | AC | Teste que discrimina |
+| ------- | -- | -------------------- |
+| total, valor da parte e livre | PLANO-14 | `plano-do-mes.test.tsx:105`, `:107`, `:108` |
+| "Estimativa pela média dos últimos meses" | PLANO-16 | `plano-do-mes.test.tsx:188` |
+| valor esperado enviado e usado como total | PLANO-17 | `plano-do-mes.test.tsx:202`, `:204` |
+| próximo mês para no seguinte; anterior só leitura | PLANO-25 | `plano-do-mes.test.tsx:219`, `:238` a `:243` (F3 da iteração 1 e F11 mortos) |
+| "Aplicar nas Rotas" chama a API e mostra o aplicado | PLANO-26 | `plano-do-mes.test.tsx:253` a `:256` (F12 morto) |
+| trava pelo acesso e pelo 403 com o recurso certo | PLANO-31 | `plano-do-mes.test.tsx:264`, `:280` (F13 morto) |
+| sem plano de divisão | Edge Case | `plano-do-mes.test.tsx:114` a `:117`, `:126`, `:141` |
+| opções de categoria do padrão e do gasto planejado | PLANO-09, PLANO-35 | `plano-do-mes.test.tsx:171`, `:180` (F4, F8, F9 mortos) |
+
+Sem AC correspondente e sem teste que discrimine: a ordem alfabética das opções (`src/components/salario/PlanoDoMes.tsx:180`), o rótulo "Valor que você informou" (`:35`) e a guarda que descarta a resposta de um mês pedido antes (`:109`). Nenhum é resultado exigido pela spec; não bloqueiam.
+
+### Sensor da iteração 4
+
+Scratch: `git worktree add --detach` no scratchpad da sessão em `946ef87`, junção de `node_modules` para o frontend, cada mutação aplicada por script e o arquivo restaurado entre elas (`git checkout --` no fim). Base no scratch: 175 de 175 em `tests/salario`. Limpeza: `cmd /c rmdir` na junção (o `node_modules` real continua lá) e `git worktree remove --force`; `git worktree list` mostra só a árvore principal. `git status --porcelain`: frontend `?? AGENTS.md` antes e depois; backend vazio antes e depois.
+
+| # | File:line | Mutação | Resultado |
+| - | --------- | ------- | --------- |
+| F4 | `src/components/salario/PlanoDoMes.tsx:177` | remove `...(plano?.unassigned?.without_forecast ?? [])` | ✅ Morto: `plano-do-mes.test.tsx:171`, `:180` (173 de 175 passam) |
+| F8 | `src/components/salario/PlanoDoMes.tsx:176` | remove `...(plano?.unassigned?.categories ?? [])` | ✅ Morto: `plano-do-mes.test.tsx:171`, `:180` |
+| F9 | `src/components/salario/PlanoDoMes.tsx:175` | remove `...partes.flatMap((p) => p.categories)` | ✅ Morto: `plano-do-mes.test.tsx:171`, `:180` |
+| F11 | `src/components/salario/PlanoDoMes.tsx:172` | `editavel = comPlano` (mês passado editável, PLANO-25) | ✅ Morto: `plano-do-mes.test.tsx:226` |
+| F12 | `src/components/salario/PlanoDoMes.tsx:287` | `plano.applied ?` → `false ?` (o aplicado não aparece, PLANO-26) | ✅ Morto: `plano-do-mes.test.tsx:246` |
+| F13 | `src/components/salario/PlanoDoMes.tsx:57` | 403 de trava sempre como `gestao_do_salario` (PLANO-31) | ✅ Morto: `plano-do-mes.test.tsx:271` |
+| F10 | `src/components/salario/PlanoDoMes.tsx:180` | remove a ordenação alfabética das opções | ⚪ Sobreviveu (175 de 175): a ordem de entrada da fixture já é a alfabética; a spec não define ordem, então não é falha de AC |
+
+**Sensor depth**: leve (7 mutações: 3 reaplicadas, 3 novas de comportamento da spec, 1 sonda fora da spec)
+**Resultado do sensor**: 6 de 6 mutações de comportamento da spec mortas; F10 fora da spec
+
+### Gates na árvore real
+
+- Frontend: `npx tsc --noEmit -p . --incremental false` sem erros (exit 0); `npm test` 114 arquivos, 677 testes, OK (base 676, +1: o teste da iteração 3 virou dois); `npm run lint` 108 erros (193 problemas, 85 avisos), igual à base de 108; `npm run build` OK.
+- Backend: sem commit de código desde `54f5266` (`git log 54f5266..HEAD` só traz `f6e9ac5`, que muda apenas `validation.md`); vale o gate da iteração 2 (1728 testes OK, `makemigrations --check` limpo).
+
+### Minors sem bloqueio
+
+1. A ordem alfabética das opções de categoria não tem teste que a discrimine (F10). Se a ordem passar a importar, registrar na spec e usar uma fixture cuja ordem de entrada seja diferente da ordenada.
+2. Segue da iteração 2: a Rota editada para zero na tela de Rotas fica até a próxima aplicação, sem registro na spec.
+
+### Requirement Traceability Update (iteração 4)
+
+| Requirement | Previous Status | New Status |
+| ----------- | --------------- | ---------- |
+| PLANO-09, PLANO-35 | ❌ Needs Fix (F8, F9) | ✅ Verified (`plano-do-mes.test.tsx:171`, `:180`) |
+| PLANO-01 a PLANO-08, PLANO-10 a PLANO-34, PLANO-36, PLANO-37 | ✅ Verified | ✅ Verified |
+
+### Summary
+
+**Overall**: ✅ Ready
+
+**Spec-anchored check**: 37 de 37 ACs com evidência e valores da spec; as lacunas de precisão da iteração 1 estão registradas na spec e no design.
+**Sensor**: 6 de 6 mutações de comportamento da spec mortas (F10, fora da spec, sobreviveu).
+**Gate**: frontend 677 OK, tsc limpo, lint 108 erros (base 108), build OK; backend 1728 OK (iteração 2).
+
+---
+
+## Iteração 3 (histórico)
+
+Veredito da iteração 3: FAIL (limite de 3 iterações atingido; escalado ao usuário).
 
 O veredito segue FAIL. O F4 agora morre, mas duas mutações vizinhas na mesma lista sobrevivem: tirar de `PlanoDoMes` as categorias das partes (`src/components/salario/PlanoDoMes.tsx:175`) ou as categorias "Sem parte" com previsto (`:176`) deixa os 174 testes de `tests/salario` passando. O único teste que olha as opções de categoria vindas do `PlanoDoMes` usa um plano em que a categoria esperada está só em `without_forecast`. Como esta é a terceira e última iteração permitida, o loop de correção para aqui e a decisão volta ao usuário.
 
@@ -36,7 +117,7 @@ Scratch: `git worktree add --detach` no scratchpad da sessão em `6126170`, jun�
 | F9 | `src/components/salario/PlanoDoMes.tsx:175` | remove `...partes.flatMap((p) => p.categories)` | ❌ Sobreviveu (174 de 174 passam) |
 
 **Sensor depth**: leve (3 mutações)
-**Result**: 1 de 3 mortos - FAIL ❌
+**Resultado do sensor**: 1 de 3 mortos - FAIL ❌
 
 `tests/salario/gasto-planejado.test.tsx` e `tests/salario/padroes.test.tsx` testam os dois componentes recebendo `categorias` direto por prop; nada confere quais categorias o `PlanoDoMes` monta e repassa, salvo o caso de `without_forecast`.
 
@@ -108,7 +189,7 @@ Scratch isolado: backend copiado para `/tmp/sensor` no container (sem `venv` e `
 | F7 | `src/components/salario/ParteDoMes.tsx:129` | grupo some quando só há categorias sem previsto | ✅ Morto: `parte-do-mes.test.tsx:126` |
 
 **Sensor depth**: leve (10 mutações)
-**Result**: 9 de 10 mortos; sobreviveu F4 - FAIL ❌
+**Resultado do sensor**: 9 de 10 mortos; sobreviveu F4 - FAIL ❌
 
 ### Gates na árvore real
 
@@ -255,7 +336,7 @@ Scratch isolado: backend copiado para `/tmp/sensor` no container (sem `venv` e `
 | F3 | `src/components/salario/PlanoDoMes.tsx:177` | navegação libera até dois meses à frente (PLANO-25) | ✅ Morto: `plano-do-mes.test.tsx:167` |
 
 **Sensor depth**: leve (8 mutações)
-**Result**: 5 de 8 mortos; sobreviveram B2, F1 e F2 - FAIL ❌
+**Resultado do sensor**: 5 de 8 mortos; sobreviveram B2, F1 e F2 - FAIL ❌
 
 ### Code Quality
 

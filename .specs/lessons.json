@@ -3,7 +3,7 @@
   "promote_threshold": 2,
   "window_days": 45,
   "quarantine_threshold": 2,
-  "next_id": 25,
+  "next_id": 26,
   "lessons": [
     {
       "id": "L-001",
@@ -446,6 +446,24 @@
       ],
       "created": "2026-11-01T18:47:53Z",
       "last_seen": "2026-11-01T18:47:53Z"
+    },
+    {
+      "id": "L-025",
+      "key": "surviving_mutant::assert the complete set of options a container passes to its child forms with one item from each source list not only the item from the newest source",
+      "text": "Assert the complete set of options a container passes to its child forms, with one item from each source list, not only the item from the newest source",
+      "signal": "surviving_mutant",
+      "scope": "frontend-tests",
+      "status": "candidate",
+      "features": [
+        "planejamento-das-partes"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "validation.md iteração 3: mutantes F8 e F9 (PlanoDoMes.tsx:175, :176) (frontend-tests)"
+      ],
+      "created": "2026-11-01T19:24:41Z",
+      "last_seen": "2026-11-01T19:24:41Z"
     }
   ]
 }
