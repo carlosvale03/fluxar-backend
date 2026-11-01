@@ -78,9 +78,10 @@ def salvar_plano(usuario, partes, categorias=None):
 
     A parte com o `id` de uma parte salva é atualizada no lugar; a sem `id`
     é criada; as salvas que não vieram são excluídas, e as categorias delas
-    ficam "Sem parte" (PLANO-06). Quando nenhuma parte salva continua (troca
-    de modelo), o mapa de categorias é apagado e volta para a sugestão
-    inicial; os padrões de gasto ficam (PLANO-05, AD-059).
+    ficam "Fora dos potes" (PLANO-06). Quando nenhuma parte salva continua
+    (troca de modelo), o mapa de categorias é apagado, e as categorias voltam
+    para "A distribuir" com as sugestões do novo modelo (PLANO-05, AD-059,
+    AD-061).
     """
     gestao, _ = GestaoDoSalario.objects.select_for_update().get_or_create(user=usuario)
     salvas = {p.pk: p for p in gestao.partes.all()}

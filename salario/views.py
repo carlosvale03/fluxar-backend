@@ -234,19 +234,33 @@ class SalaryDivisionUndoView(APIView):
         return Response(divisao.divisao_em_json(registro))
 
 
+def mes_da_consulta(request):
+    """`(ano, mes)` de `?year=&month=`; sem eles, o mês atual."""
+    serializer = MonthQuerySerializer(data=request.query_params)
+    serializer.is_valid(raise_exception=True)
+    ano, mes = regras.mes_atual()
+    return serializer.validated_data.get('year', ano), serializer.validated_data.get('month', mes)
+
+
 class SpendingPatternsView(ParametrosConhecidosMixin, APIView):
-    """`GET /salary/spending-patterns/`: a média de cada categoria, só para consulta (PMES-54)."""
+    """
+    `GET /salary/spending-patterns/?year=&month=`: a média de cada categoria
+    no mês planejado, com os meses que a formam e o pote, só para consulta
+    (PMES-54). Gravar, excluir e recusar padrão não existem mais (PMES-55).
+    """
     permission_classes = PERMISSOES_DO_PLANEJAMENTO
+    parametros_permitidos = frozenset({'year', 'month'})
 
     def get(self, request):
-        return Response(padroes.consulta(request.user, *regras.mes_atual()))
+        return Response(padroes.consulta(request.user, *mes_da_consulta(request)))
 
 
 class CategoryPartsView(APIView):
     """
     `PUT /salary/category-parts/`: grava a parte de uma categoria com
-    `{category, part}`, `part` nulo para "Sem parte" (PLANO-04). Devolve a
-    escolha gravada; o plano do mês recalculado vem do `GET /salary/month-plan/`.
+    `{category, part}`, `part` nulo para "Fora dos potes"; a escolha vale
+    para todos os meses (PLANO-04, PMES-20). Devolve a escolha gravada; o
+    plano do mês recalculado vem do `GET /salary/month-plan/`.
     """
     permission_classes = PERMISSOES_DO_PLANEJAMENTO
 
@@ -255,6 +269,31 @@ class CategoryPartsView(APIView):
         parte = dados['part']
         planejamento.mover(request.user, dados['category'], parte)
         return Response({'category': str(dados['category'].pk), 'part': str(parte.pk) if parte else None})
+
+
+class CategoryPartsAcceptSuggestionsView(APIView):
+    """
+    `POST /salary/category-parts/accept-suggestions/`: grava o pote sugerido
+    de todas as categorias "A distribuir" que têm sugestão e devolve
+    `{accepted}`, quantas foram gravadas (PMES-18). Chamar de novo grava zero.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def post(self, request):
+        return Response({'accepted': planejamento.aceitar_sugestoes(request.user)})
+
+
+class MonthPlanWizardView(APIView):
+    """
+    `POST /salary/month-plan/wizard/`: conclui o assistente da primeira vez,
+    em "Fazer depois" ou no último passo, e devolve `{first_time: false}`
+    (PMES-44, PMES-45).
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def post(self, request):
+        planejamento.concluir_assistente(request.user)
+        return Response({'first_time': False})
 
 
 class MonthPlanView(ParametrosConhecidosMixin, APIView):
@@ -326,8 +365,8 @@ def mes_planejavel(request, classe):
 class MonthPlanForecastView(APIView):
     """
     `PUT /salary/month-plan/forecast/`: grava o previsto de uma categoria com
-    `{year, month, category, value}` só naquele mês, sem mudar o padrão
-    (PLANO-24); no plano aplicado, grava o limite da Rota, e zero exclui a
+    `{year, month, category, value}` só naquele mês, sem mudar a média dos
+    meses seguintes (PLANO-24, PMES-39); no plano aplicado, grava o limite da Rota, e zero exclui a
     Rota (AD-058, PLANO-30). Devolve o plano do mês.
     """
     permission_classes = PERMISSOES_DO_PLANEJAMENTO

@@ -407,15 +407,15 @@ T23 → T24
 
 **Done when**:
 
-- [ ] Testes de API:
+- [x] Testes de API:
   - aceitar sugestões e concluir o assistente respondem 200 com o corpo do design, e chamar de novo não muda nada;
   - `GET /salary/spending-patterns/?year=2026&month=11` traz as médias, os meses e o pote;
   - `PUT`, `DELETE` e `dismiss` de padrão respondem 404;
   - recurso travado responde 403;
   - sem autenticação responde 401.
-- [ ] `test_api_padroes.py` passa a cobrir a consulta, com o motivo no commit
-- [ ] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
-- [ ] Build gate do backend no fim da fase
+- [x] `test_api_padroes.py` passa a cobrir a consulta, com o motivo no commit
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+- [x] Build gate do backend no fim da fase
 
 **Tests**: integration
 **Gate**: build

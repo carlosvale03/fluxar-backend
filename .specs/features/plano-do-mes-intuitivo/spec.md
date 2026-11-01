@@ -284,7 +284,7 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-15 | P1: Categorias nos potes, definidas uma vez | T5 | Implementing |
 | PMES-16 | P1: Categorias nos potes, definidas uma vez | T5 | Implementing |
 | PMES-17 | P1: Categorias nos potes, definidas uma vez | T5 | Implementing |
-| PMES-18 | P1: Categorias nos potes, definidas uma vez | T5 | Implementing |
+| PMES-18 | P1: Categorias nos potes, definidas uma vez | T5, T10 | Implementing |
 | PMES-19 | P1: Categorias nos potes, definidas uma vez | - | Pending |
 | PMES-20 | P1: Categorias nos potes, definidas uma vez | T5 | Implementing |
 | PMES-21 | P1: Categorias nos potes, definidas uma vez | - | Pending |
@@ -310,7 +310,7 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-41 | P1: Assistente da primeira vez | - | Pending |
 | PMES-42 | P1: Assistente da primeira vez | - | Pending |
 | PMES-43 | P1: Assistente da primeira vez | - | Pending |
-| PMES-44 | P1: Assistente da primeira vez | T6 | Implementing |
+| PMES-44 | P1: Assistente da primeira vez | T6, T10 | Implementing |
 | PMES-45 | P1: Assistente da primeira vez | - | Pending |
 | PMES-46 | P2: Conferir e aplicar o mês | - | Pending |
 | PMES-47 | P2: Conferir e aplicar o mês | - | Pending |
@@ -320,8 +320,8 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-51 | P2: Um valor de salário na Partilha | T8 | Implementing |
 | PMES-52 | P2: Um valor de salário na Partilha | - | Pending |
 | PMES-53 | P1: Previsto recalculado todo mês | T6 | Implementing |
-| PMES-54 | P1: Previsto recalculado todo mês | T7 | Implementing |
-| PMES-55 | P1: Previsto recalculado todo mês | T7 | Implementing |
+| PMES-54 | P1: Previsto recalculado todo mês | T7, T10 | Implementing |
+| PMES-55 | P1: Previsto recalculado todo mês | T7, T10 | Implementing |
 | PMES-56 | P1: Tela que se lê de relance | - | Pending |
 | PMES-57 | P1: Tela que se lê de relance | - | Pending |
 | PMES-58 | P1: Tela que se lê de relance | - | Pending |
