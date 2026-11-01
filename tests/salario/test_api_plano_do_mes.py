@@ -11,11 +11,11 @@ from decimal import Decimal
 
 from api.models import TravaDePlano
 from core import travas
-from salario.models import CategoriaNaParte, GestaoDoSalario, PadraoDeGasto, PlanoDoMes
+from salario.models import CategoriaNaParte, GestaoDoSalario, PlanoDoMes
 from tests.permissoes.base import fechar, liberacao_de_testes
 from transactions.models import ClasseDeDespesa
 
-from .base import SalarioTestCase, categoria, distribuir, hoje_em, plano_50_30_20, receita
+from .base import SalarioTestCase, categoria, distribuir, hoje_em, media_de, plano_50_30_20, receita
 
 URL_MAPA = '/api/salary/category-parts/'
 URL_PLANO_DO_MES = '/api/salary/month-plan/'
@@ -36,7 +36,7 @@ class ApiPlanoDoMesTestCase(SalarioTestCase):
         self.addCleanup(relogio.stop)
         essencial = ClasseDeDespesa.objects.get(user=self.a.usuario, nome='Essencial')
         self.mercado = categoria(self.a, 'Mercado', classe=essencial)
-        PadraoDeGasto.objects.create(user=self.a.usuario, categoria=self.mercado, valor=Decimal('400.00'))
+        media_de(self.a, self.mercado, '400.00')
         self.salvar_plano(plano_50_30_20())
         self.partes = {p.nome: p for p in GestaoDoSalario.objects.get(user=self.a.usuario).partes.all()}
 

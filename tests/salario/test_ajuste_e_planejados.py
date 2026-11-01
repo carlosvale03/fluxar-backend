@@ -9,10 +9,10 @@ from decimal import Decimal
 
 from budgets.models import Budget
 from salario import planejamento
-from salario.models import GastoPlanejado, PadraoDeGasto, PrevistoAjustado
+from salario.models import GastoPlanejado, PrevistoAjustado
 from transactions.models import ClasseDeDespesa
 
-from .base import SalarioTestCase, categoria, distribuir, hoje_em, receita
+from .base import SalarioTestCase, categoria, distribuir, hoje_em, media_de, receita
 from .test_ids_das_partes import seis_potes
 
 
@@ -28,7 +28,7 @@ class AjusteTestCase(SalarioTestCase):
         essencial = ClasseDeDespesa.objects.get(user=self.a.usuario, nome='Essencial')
         self.mercado = categoria(self.a, 'Mercado', classe=essencial)
         self.presentes = categoria(self.a, 'Presentes')
-        PadraoDeGasto.objects.create(user=self.a.usuario, categoria=self.mercado, valor=Decimal('400.00'))
+        media_de(self.a, self.mercado, '400.00')
         # As categorias nas partes sugeridas, gravadas (AD-061)
         distribuir(self.a.usuario)
 
@@ -52,12 +52,11 @@ class AjusteTests(AjusteTestCase):
 
     # PLANO-24 --------------------------------------------------------------
 
-    def test_ajuste_no_rascunho_vale_so_no_mes_e_nao_muda_o_padrao(self):
+    def test_ajuste_no_rascunho_vale_so_no_mes_e_dezembro_continua_com_a_media(self):
         planejamento.ajustar(self.a.usuario, 2026, 11, self.mercado, Decimal('380.00'))
 
         self.assertEqual(self.previsto('Mercado'), '380.00')
         self.assertEqual(self.previsto('Mercado', mes=12), '400.00')
-        self.assertEqual(PadraoDeGasto.objects.get(categoria=self.mercado).valor, Decimal('400.00'))
         self.assertEqual(self.rotas(), {})
 
         corpo = planejamento.montar(self.a.usuario, 2026, 11)

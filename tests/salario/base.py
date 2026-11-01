@@ -16,7 +16,8 @@ from rest_framework.test import APITestCase
 from accounts.models import Account
 from api.models import User
 from goals.models import Goal
-from salario import planejamento
+from reports import regras
+from salario import padroes, planejamento
 from salario.models import CategoriaNaParte, GestaoDoSalario
 from transactions.models import Category, Transaction
 
@@ -94,6 +95,15 @@ def despesa(d, valor, data, categoria=None, status='COMPLETED', tipo='EXPENSE', 
         user=d.usuario, type=tipo, status=status, account=d.conta, category=categoria,
         description=extra.pop('description', 'Despesa'), amount=Decimal(valor), date=data, **extra,
     )
+
+
+def media_de(d, categoria, valor):
+    """
+    Um gasto de `valor` em cada mês da janela da média do mês atual, para que
+    a média do mês da categoria seja `valor` (PMES-35, AD-063).
+    """
+    for ano, mes in padroes.janela(*regras.mes_atual()):
+        despesa(d, valor, date(ano, mes, 10), categoria, description='Histórico')
 
 
 def parte(nome, regra, valor, destino=None, account=None, goal=None, reference=''):

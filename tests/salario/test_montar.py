@@ -9,10 +9,10 @@ from decimal import Decimal
 
 from accounts.models import CreditCard
 from salario import planejamento
-from salario.models import GastoPlanejado, GestaoDoSalario, PadraoDeGasto, PlanoDoMes
+from salario.models import GastoPlanejado, GestaoDoSalario, PlanoDoMes
 from transactions.models import Category, ClasseDeDespesa
 
-from .base import SalarioTestCase, categoria, despesa, distribuir, hoje_em, parte, receita
+from .base import SalarioTestCase, categoria, despesa, distribuir, hoje_em, media_de, parte, receita
 from .test_ids_das_partes import seis_potes
 
 
@@ -28,7 +28,7 @@ class MontarTestCase(SalarioTestCase):
         self.saude = categoria(self.a, 'Saúde', classe=self.essencial)
 
     def padrao(self, cat, valor):
-        PadraoDeGasto.objects.create(user=self.a.usuario, categoria=cat, valor=Decimal(valor))
+        media_de(self.a, cat, valor)
 
     def plano_do_mes(self, ano=2026, mes=11):
         gestao = GestaoDoSalario.objects.get(user=self.a.usuario)
@@ -276,7 +276,7 @@ class RegrasDoPlanoTests(MontarTestCase):
         self.salvar_plano(seis_potes())
         receita(self.a, '4000.00', date(2026, 11, 5))
         mercado_b = Category.objects.create(user=self.b.usuario, name='Mercado', type='EXPENSE')
-        PadraoDeGasto.objects.create(user=self.b.usuario, categoria=mercado_b, valor=Decimal('999.00'))
+        media_de(self.b, mercado_b, '999.00')
         despesa(self.b, '500.00', date(2026, 11, 10), mercado_b, status='PENDING')
 
         corpo = self.montar()

@@ -7,7 +7,7 @@ categorias volta para a sugestão inicial, e os padrões de valor ficam.
 """
 from decimal import Decimal
 
-from salario.models import CategoriaNaParte, GestaoDoSalario, PadraoDeGasto, ParteDoPlano
+from salario.models import CategoriaNaParte, GestaoDoSalario, ParteDoPlano
 
 from .base import URL_PLANO, SalarioTestCase, categoria, parte, plano_50_30_20
 
@@ -69,18 +69,12 @@ class IdsDasPartesTests(SalarioTestCase):
 
     # PLANO-05 --------------------------------------------------------------
 
-    def test_trocar_de_modelo_sem_nenhum_id_antigo_apaga_o_mapa_e_mantem_os_padroes(self):
-        PadraoDeGasto.objects.create(user=self.a.usuario, categoria=self.mercado, valor=Decimal('400.00'))
-
+    def test_trocar_de_modelo_sem_nenhum_id_antigo_apaga_o_mapa(self):
         resposta = self.salvar_plano(seis_potes())
 
         self.assertEqual(len(resposta.data['parts']), 6)
         self.assertFalse(ParteDoPlano.objects.filter(pk__in=[p.pk for p in self.partes]).exists())
         self.assertEqual(self.mapa(), {})
-        self.assertEqual(
-            list(PadraoDeGasto.objects.filter(user=self.a.usuario).values_list('categoria_id', 'valor')),
-            [(self.mercado.pk, Decimal('400.00'))],
-        )
 
     # PLANO-06 --------------------------------------------------------------
 

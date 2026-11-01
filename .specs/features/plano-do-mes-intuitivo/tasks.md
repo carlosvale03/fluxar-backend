@@ -312,16 +312,16 @@ T23 → T24
 
 **Done when**:
 
-- [ ] Testes:
+- [x] Testes:
   - a janela de novembro e de dezembro planejados em novembro é agosto a outubro;
   - média com subcategorias somadas, mês sem gasto contando zero, arredondada para cima no real inteiro;
   - gasto em 2 dos 3 meses dá média, em 1 dá zero;
   - com menos de 3 meses de histórico, exige gasto em todos;
   - `consulta` traz a média, os 3 meses com o gasto e o pote;
   - as tabelas antigas não existem depois da migração.
-- [ ] `test_padroes.py` passa a cobrir a média; os testes de gravar, recusar e sugerir padrão saem junto com o código, com o motivo no commit (AD-063, PMES-55)
-- [ ] `makemigrations --check` limpo
-- [ ] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+- [x] `test_padroes.py` passa a cobrir a média; os testes de gravar, recusar e sugerir padrão saem junto com o código, com o motivo no commit (AD-063, PMES-55)
+- [x] `makemigrations --check` limpo
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
 
 **Tests**: integration
 **Gate**: quick

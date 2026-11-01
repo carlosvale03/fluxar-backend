@@ -10,10 +10,10 @@ from decimal import Decimal
 
 from budgets.models import Budget
 from salario import planejamento
-from salario.models import CategoriaNaParte, GestaoDoSalario, PadraoDeGasto
+from salario.models import CategoriaNaParte, GestaoDoSalario
 from transactions.models import Category
 
-from .base import SalarioTestCase, categoria, hoje_em, plano_50_30_20, receita
+from .base import SalarioTestCase, categoria, hoje_em, media_de, plano_50_30_20, receita
 from .test_ids_das_partes import seis_potes
 
 
@@ -30,7 +30,7 @@ class ADistribuirTestCase(SalarioTestCase):
         self.casa = Category.objects.get(user=self.a.usuario, name='Casa', type='EXPENSE', parent__isnull=True)
         self.lazer = Category.objects.get(user=self.a.usuario, name='Lazer', type='EXPENSE')
         self.pets = categoria(self.a, 'Pets')
-        PadraoDeGasto.objects.create(user=self.a.usuario, categoria=self.casa, valor=Decimal('500.00'))
+        media_de(self.a, self.casa, '500.00')
 
     def montar(self):
         return planejamento.montar(self.a.usuario, 2026, 11)
@@ -66,7 +66,7 @@ class ADistribuirTests(ADistribuirTestCase):
     # PMES-16 ---------------------------------------------------------------
 
     def test_as_com_previsto_vem_primeiro(self):
-        PadraoDeGasto.objects.create(user=self.a.usuario, categoria=self.pets, valor=Decimal('80.00'))
+        media_de(self.a, self.pets, '80.00')
 
         lista = [c['category_name'] for c in self.montar()['to_distribute']]
 

@@ -12,11 +12,11 @@ from decimal import Decimal
 from api.models import TravaDePlano
 from budgets.models import Budget
 from core import travas
-from salario.models import GastoPlanejado, GestaoDoSalario, PadraoDeGasto, PlanoDoMes, PrevistoAjustado
+from salario.models import GastoPlanejado, GestaoDoSalario, PlanoDoMes, PrevistoAjustado
 from tests.permissoes.base import fechar, liberacao_de_testes
 from transactions.models import ClasseDeDespesa
 
-from .base import SalarioTestCase, categoria, distribuir, hoje_em, plano_50_30_20, receita
+from .base import SalarioTestCase, categoria, distribuir, hoje_em, media_de, plano_50_30_20, receita
 
 URL_PREVISTO = '/api/salary/month-plan/forecast/'
 URL_APLICAR = '/api/salary/month-plan/apply/'
@@ -45,7 +45,7 @@ class ApiEscritaTestCase(SalarioTestCase):
         essencial = ClasseDeDespesa.objects.get(user=self.a.usuario, nome='Essencial')
         self.mercado = categoria(self.a, 'Mercado', classe=essencial)
         self.presentes = categoria(self.a, 'Presentes')
-        PadraoDeGasto.objects.create(user=self.a.usuario, categoria=self.mercado, valor=Decimal('400.00'))
+        media_de(self.a, self.mercado, '400.00')
         self.salvar_plano(plano_50_30_20())
         receita(self.a, '4000.00', date(2026, 11, 5))
         # As categorias nas partes sugeridas, gravadas (AD-061)
@@ -115,7 +115,7 @@ class PrevistoTests(ApiEscritaTestCase):
 
     # PLANO-24 --------------------------------------------------------------
 
-    def test_ajuste_no_rascunho_vale_so_no_mes_e_nao_muda_o_padrao(self):
+    def test_ajuste_no_rascunho_vale_so_no_mes_e_dezembro_continua_com_a_media(self):
         resposta = self.client.put(
             URL_PREVISTO, {'year': 2026, 'month': 11, 'category': str(self.mercado.pk), 'value': '450.00'},
             format='json',
@@ -124,7 +124,6 @@ class PrevistoTests(ApiEscritaTestCase):
         self.assertEqual(resposta.status_code, 200)
         self.assertEqual(self.previsto(resposta.data, 'Mercado'), '450.00')
         self.assertEqual(self.previsto(self.plano(2026, 12), 'Mercado'), '400.00')
-        self.assertEqual(PadraoDeGasto.objects.get(categoria=self.mercado).valor, Decimal('400.00'))
         self.assertIsNone(self.rota(self.mercado))
 
     def test_ajuste_no_aplicado_grava_a_rota(self):

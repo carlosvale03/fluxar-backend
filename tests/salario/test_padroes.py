@@ -1,18 +1,23 @@
 """
-Padrões de gasto e sugestões (PLANO-07 a PLANO-09, PLANO-11 a PLANO-13 e o
-Edge Case do ajuste de saldo).
+Média do mês por categoria (PMES-35, PMES-54, PMES-55 e o Edge Case do
+ajuste de saldo).
 
-Hoje é 15/11/2026: os 3 últimos meses completos são agosto, setembro e
+Hoje é 15/11/2026: a janela de novembro e de dezembro é agosto, setembro e
 outubro.
+
+Os testes de gravar, excluir, recusar e sugerir padrão saíram com o código:
+não existe mais padrão salvo nem recusa (AD-063, PMES-55).
 """
 from datetime import date
 from decimal import Decimal
 
+from django.db import connection
+
 from salario import padroes
-from salario.models import PadraoDeGasto
-from transactions.models import Transaction
+from salario.models import CategoriaNaParte, GestaoDoSalario
 
 from .base import SalarioTestCase, categoria, despesa, hoje_em
+from .test_ids_das_partes import seis_potes
 
 AGO, SET, OUT = date(2026, 8, 10), date(2026, 9, 10), date(2026, 10, 10)
 
@@ -22,45 +27,63 @@ class PadroesTestCase(SalarioTestCase):
     def setUp(self):
         super().setUp()
         self.mercado = categoria(self.a, 'Mercado')
-        self.lazer = categoria(self.a, 'Lazer')
+        self.pets = categoria(self.a, 'Pets')
         relogio = hoje_em(2026, 11, 15)
         relogio.start()
         self.addCleanup(relogio.stop)
 
-    def sugestoes(self):
-        return {s['category_name']: s for s in padroes.padroes_em_json(self.a.usuario)['suggestions']}
+    def media(self, cat, ano=2026, mes=11):
+        return padroes.medias(self.a.usuario, ano, mes)[cat.pk]
 
 
-class SugestaoTests(PadroesTestCase):
+class JanelaTests(PadroesTestCase):
 
-    # PLANO-08 --------------------------------------------------------------
+    # PMES-35 ---------------------------------------------------------------
 
-    def test_300_0_e_401_sugerem_234(self):
+    def test_novembro_e_dezembro_planejados_em_novembro_usam_agosto_a_outubro(self):
+        self.assertEqual(padroes.janela(2026, 11), [(2026, 8), (2026, 9), (2026, 10)])
+        self.assertEqual(padroes.janela(2026, 12), [(2026, 8), (2026, 9), (2026, 10)])
+
+    def test_mes_passado_usa_os_3_meses_antes_dele(self):
+        self.assertEqual(padroes.janela(2026, 10), [(2026, 7), (2026, 8), (2026, 9)])
+
+    def test_dezembro_planejado_em_dezembro_usa_setembro_a_novembro(self):
+        with hoje_em(2026, 12, 2):
+            self.assertEqual(padroes.janela(2026, 12), [(2026, 9), (2026, 10), (2026, 11)])
+
+
+class MediaTests(PadroesTestCase):
+
+    # PMES-35 ---------------------------------------------------------------
+
+    def test_300_0_e_401_dao_234_com_o_gasto_de_cada_mes(self):
         despesa(self.a, '300.00', AGO, self.mercado)
         despesa(self.a, '401.00', OUT, self.mercado)
 
-        sugestao = self.sugestoes()['Mercado']
+        media = self.media(self.mercado)
 
-        self.assertEqual(sugestao['suggested_value'], '234.00')
-        self.assertEqual(sugestao['average'], '233.67')
-        self.assertEqual(sugestao['months_with_spending'], 2)
-        self.assertEqual(sugestao['category'], str(self.mercado.pk))
-        self.assertEqual(padroes.medias_por_categoria(self.a.usuario)[self.mercado.pk].quantize(Decimal('0.01')),
-                         Decimal('233.67'))
+        # 701 / 3 = 233,67, para cima no real inteiro
+        self.assertEqual(media['average'], Decimal('234.00'))
+        self.assertEqual(media['months'], [
+            {'year': 2026, 'month': 8, 'spent': Decimal('300.00')},
+            {'year': 2026, 'month': 9, 'spent': Decimal('0.00')},
+            {'year': 2026, 'month': 10, 'spent': Decimal('401.00')},
+        ])
+        self.assertEqual(media['spent_months'], 2)
 
     def test_media_inteira_nao_sobe_um_real(self):
         despesa(self.a, '300.00', AGO, self.mercado)
         despesa(self.a, '300.00', SET, self.mercado)
         despesa(self.a, '300.00', OUT, self.mercado)
 
-        self.assertEqual(self.sugestoes()['Mercado']['suggested_value'], '300.00')
+        self.assertEqual(self.media(self.mercado)['average'], Decimal('300.00'))
 
     def test_poucos_centavos_acima_do_real_sobem_para_o_proximo_real(self):
         despesa(self.a, '300.00', AGO, self.mercado)
         despesa(self.a, '301.00', OUT, self.mercado)
 
         # 601 / 3 = 200,33
-        self.assertEqual(self.sugestoes()['Mercado']['suggested_value'], '201.00')
+        self.assertEqual(self.media(self.mercado)['average'], Decimal('201.00'))
 
     def test_subcategoria_soma_na_categoria_principal(self):
         feira = categoria(self.a, 'Feira', mae=self.mercado)
@@ -68,173 +91,113 @@ class SugestaoTests(PadroesTestCase):
         despesa(self.a, '200.00', AGO, feira)
         despesa(self.a, '300.00', SET, feira)
 
-        sugestoes = self.sugestoes()
+        medias = padroes.medias(self.a.usuario, 2026, 11)
 
-        self.assertEqual(sugestoes['Mercado']['suggested_value'], '200.00')
-        self.assertEqual(sugestoes['Mercado']['months_with_spending'], 2)
-        self.assertNotIn('Feira', sugestoes)
+        # (300 + 300 + 0) / 3
+        self.assertEqual(medias[self.mercado.pk]['average'], Decimal('200.00'))
+        self.assertEqual(medias[self.mercado.pk]['spent_months'], 2)
+        self.assertNotIn(feira.pk, medias)
 
     def test_ajuste_de_saldo_fica_fora(self):
         despesa(self.a, '100.00', AGO, self.mercado)
         despesa(self.a, '100.00', SET, self.mercado)
         despesa(self.a, '900.00', OUT, self.mercado, is_balance_adjustment=True)
-        despesa(self.a, '500.00', SET, self.lazer, is_balance_adjustment=True)
-        despesa(self.a, '500.00', OUT, self.lazer, is_balance_adjustment=True)
+        despesa(self.a, '500.00', SET, self.pets, is_balance_adjustment=True)
+        despesa(self.a, '500.00', OUT, self.pets, is_balance_adjustment=True)
 
-        sugestoes = self.sugestoes()
+        # (100 + 100 + 0) / 3 = 66,67
+        self.assertEqual(self.media(self.mercado)['average'], Decimal('67.00'))
+        self.assertEqual(self.media(self.pets)['average'], Decimal('0.00'))
 
-        # (100 + 100 + 0) / 3
-        self.assertEqual(sugestoes['Mercado']['average'], '66.67')
-        self.assertEqual(sugestoes['Mercado']['suggested_value'], '67.00')
-        self.assertNotIn('Lazer', sugestoes)
-
-    # PLANO-07 --------------------------------------------------------------
-
-    def test_gasto_em_1_de_3_meses_nao_sugere(self):
+    def test_gasto_em_2_de_3_meses_da_media_e_em_1_da_zero(self):
         despesa(self.a, '300.00', AGO, self.mercado)
-        despesa(self.a, '50.00', SET, self.lazer)
-        despesa(self.a, '50.00', OUT, self.lazer)
+        despesa(self.a, '50.00', SET, self.pets)
+        despesa(self.a, '50.00', OUT, self.pets)
 
-        sugestoes = self.sugestoes()
+        self.assertEqual(self.media(self.mercado)['average'], Decimal('0.00'))
+        self.assertEqual(self.media(self.mercado)['spent_months'], 1)
+        # 100 / 3 = 33,33
+        self.assertEqual(self.media(self.pets)['average'], Decimal('34.00'))
 
-        self.assertNotIn('Mercado', sugestoes)
-        self.assertIn('Lazer', sugestoes)
+    def test_categoria_inativa_fica_fora(self):
+        despesa(self.a, '50.00', SET, self.pets)
+        despesa(self.a, '50.00', OUT, self.pets)
+        self.pets.is_active = False
+        self.pets.save()
 
-    def test_categoria_inativa_nao_e_sugerida(self):
-        despesa(self.a, '50.00', SET, self.lazer)
-        despesa(self.a, '50.00', OUT, self.lazer)
-        self.lazer.is_active = False
-        self.lazer.save()
+        self.assertNotIn(self.pets.pk, padroes.medias(self.a.usuario, 2026, 11))
 
-        self.assertNotIn('Lazer', self.sugestoes())
-
-    # PLANO-13 --------------------------------------------------------------
-
-    def test_com_2_meses_de_historico_so_sugere_com_gasto_nos_2(self):
+    def test_com_2_meses_de_historico_exige_gasto_nos_2(self):
         despesa(self.a, '100.00', SET, self.mercado)
         despesa(self.a, '201.00', OUT, self.mercado)
-        despesa(self.a, '80.00', OUT, self.lazer)
+        despesa(self.a, '80.00', OUT, self.pets)
 
-        resposta = padroes.padroes_em_json(self.a.usuario)
-        sugestoes = {s['category_name']: s for s in resposta['suggestions']}
-
-        self.assertEqual(resposta['months_used'], 2)
         # (100 + 201) / 2 = 150,50
-        self.assertEqual(sugestoes['Mercado']['average'], '150.50')
-        self.assertEqual(sugestoes['Mercado']['suggested_value'], '151.00')
-        self.assertNotIn('Lazer', sugestoes)
+        self.assertEqual(self.media(self.mercado)['average'], Decimal('151.00'))
+        self.assertEqual([(m['year'], m['month']) for m in self.media(self.mercado)['months']],
+                         [(2026, 9), (2026, 10)])
+        self.assertEqual(self.media(self.pets)['average'], Decimal('0.00'))
 
-    def test_com_1_mes_de_historico_sugere_com_gasto_nesse_mes(self):
+    def test_com_1_mes_de_historico_basta_o_gasto_nesse_mes(self):
         despesa(self.a, '120.00', OUT, self.mercado)
 
-        resposta = padroes.padroes_em_json(self.a.usuario)
-        sugestoes = {s['category_name']: s for s in resposta['suggestions']}
+        self.assertEqual(self.media(self.mercado)['average'], Decimal('120.00'))
 
-        self.assertEqual(resposta['months_used'], 1)
-        self.assertEqual(sugestoes['Mercado']['suggested_value'], '120.00')
-        self.assertEqual(sugestoes['Mercado']['months_with_spending'], 1)
+    def test_sem_historico_a_media_e_zero(self):
+        self.assertEqual(self.media(self.mercado), {'average': Decimal('0.00'), 'months': [], 'spent_months': 0})
 
-    def test_sem_historico_nao_ha_sugestao(self):
-        resposta = padroes.padroes_em_json(self.a.usuario)
+    def test_dezembro_planejado_em_dezembro_recalcula_pela_janela_dele(self):
+        despesa(self.a, '300.00', AGO, self.mercado)
+        despesa(self.a, '401.00', OUT, self.mercado)
+        despesa(self.a, '500.00', date(2026, 11, 10), self.mercado)
 
-        self.assertEqual(resposta, {'months_used': 0, 'patterns': [], 'suggestions': []})
+        with hoje_em(2026, 12, 2):
+            # Setembro a novembro: (0 + 401 + 500) / 3 = 300,33
+            self.assertEqual(self.media(self.mercado, 2026, 12)['average'], Decimal('301.00'))
 
 
-class PadraoSalvoTests(PadroesTestCase):
+class ConsultaTests(PadroesTestCase):
 
-    def setUp(self):
-        super().setUp()
+    # PMES-54 ---------------------------------------------------------------
+
+    def test_traz_a_media_os_3_meses_e_o_pote(self):
+        self.salvar_plano(seis_potes())
+        gestao = GestaoDoSalario.objects.get(user=self.a.usuario)
+        necessidades = gestao.partes.get(nome='Necessidades')
+        CategoriaNaParte.objects.create(gestao=gestao, categoria=self.mercado, parte=necessidades)
         despesa(self.a, '300.00', AGO, self.mercado)
         despesa(self.a, '401.00', OUT, self.mercado)
 
-    # PLANO-09 --------------------------------------------------------------
-
-    def test_salvar_cria_e_depois_atualiza_o_padrao(self):
-        padroes.salvar(self.a.usuario, self.mercado, Decimal('234.00'))
-        padroes.salvar(self.a.usuario, self.mercado, Decimal('250.00'))
+        corpo = padroes.consulta(self.a.usuario, 2026, 11)
 
         self.assertEqual(
-            list(PadraoDeGasto.objects.filter(user=self.a.usuario).values_list('categoria_id', 'valor')),
-            [(self.mercado.pk, Decimal('250.00'))],
+            corpo['months'], [{'year': 2026, 'month': 8}, {'year': 2026, 'month': 9}, {'year': 2026, 'month': 10}],
         )
-
-    def test_padrao_de_categoria_sem_historico_tambem_e_salvo(self):
-        padroes.salvar(self.a.usuario, self.lazer, Decimal('120.00'))
-
-        resposta = padroes.padroes_em_json(self.a.usuario)
-
-        self.assertEqual(resposta['patterns'], [
-            {'category': str(self.lazer.pk), 'category_name': 'Lazer', 'value': '120.00', 'average': '0.00'},
+        self.assertEqual([c for c in corpo['categories'] if c['category_name'] in ('Mercado', 'Pets')], [
+            {
+                'category': str(self.mercado.pk), 'category_name': 'Mercado',
+                'part': {'id': str(necessidades.pk), 'name': 'Necessidades'}, 'average': '234.00',
+                'months': [
+                    {'year': 2026, 'month': 8, 'spent': '300.00'}, {'year': 2026, 'month': 9, 'spent': '0.00'},
+                    {'year': 2026, 'month': 10, 'spent': '401.00'},
+                ],
+            },
+            {
+                'category': str(self.pets.pk), 'category_name': 'Pets', 'part': None, 'average': '0.00',
+                'months': [
+                    {'year': 2026, 'month': 8, 'spent': '0.00'}, {'year': 2026, 'month': 9, 'spent': '0.00'},
+                    {'year': 2026, 'month': 10, 'spent': '0.00'},
+                ],
+            },
         ])
 
-    def test_excluir_apaga_o_padrao_e_a_categoria_volta_a_ser_sugerida(self):
-        padroes.salvar(self.a.usuario, self.mercado, Decimal('234.00'))
 
-        padroes.excluir(self.a.usuario, self.mercado)
+class TabelasAntigasTests(PadroesTestCase):
 
-        self.assertFalse(PadraoDeGasto.objects.filter(user=self.a.usuario).exists())
-        self.assertIn('Mercado', self.sugestoes())
+    # PMES-55 ---------------------------------------------------------------
 
-    # PLANO-11 --------------------------------------------------------------
+    def test_as_tabelas_dos_padroes_salvos_e_das_recusas_nao_existem(self):
+        tabelas = connection.introspection.table_names()
 
-    def test_categoria_com_padrao_nao_e_sugerida_e_mostra_a_media_ao_lado(self):
-        padroes.salvar(self.a.usuario, self.mercado, Decimal('500.00'))
-
-        resposta = padroes.padroes_em_json(self.a.usuario)
-
-        self.assertEqual(resposta['suggestions'], [])
-        self.assertEqual(resposta['patterns'], [
-            {'category': str(self.mercado.pk), 'category_name': 'Mercado', 'value': '500.00', 'average': '233.67'},
-        ])
-        # Um gasto novo muda a média, não o valor salvo
-        despesa(self.a, '300.00', SET, self.mercado)
-        padrao = padroes.padroes_em_json(self.a.usuario)['patterns'][0]
-        self.assertEqual((padrao['value'], padrao['average']), ('500.00', '333.67'))
-        self.assertEqual(PadraoDeGasto.objects.get(user=self.a.usuario).valor, Decimal('500.00'))
-
-
-class RecusaTests(PadroesTestCase):
-
-    def setUp(self):
-        super().setUp()
-        # Média de R$ 200,00
-        despesa(self.a, '300.00', AGO, self.mercado)
-        despesa(self.a, '300.00', OUT, self.mercado)
-        padroes.recusar(self.a.usuario, self.mercado)
-
-    # PLANO-12 --------------------------------------------------------------
-
-    def test_recusar_tira_a_sugestao(self):
-        self.assertNotIn('Mercado', self.sugestoes())
-        self.assertFalse(PadraoDeGasto.objects.exists())
-
-    def test_media_que_muda_exatamente_20_por_cento_continua_recusada(self):
-        # 720 / 3 = 240, 20% acima de 200
-        despesa(self.a, '120.00', SET, self.mercado)
-
-        self.assertNotIn('Mercado', self.sugestoes())
-
-    def mudar_outubro(self, valor):
-        outubro = Transaction.objects.get(user=self.a.usuario, category=self.mercado, date=OUT)
-        outubro.amount = Decimal(valor)
-        outubro.save()
-
-    def test_media_que_cai_20_por_cento_continua_recusada(self):
-        # Outubro passa de 300 para 180: 480 / 3 = 160, 20% abaixo de 200
-        self.mudar_outubro('180.00')
-
-        self.assertNotIn('Mercado', self.sugestoes())
-
-    def test_media_que_muda_mais_de_20_por_cento_volta_a_ser_sugerida(self):
-        # 750 / 3 = 250, 25% acima de 200
-        despesa(self.a, '150.00', SET, self.mercado)
-
-        sugestao = self.sugestoes()['Mercado']
-
-        self.assertEqual(sugestao['suggested_value'], '250.00')
-
-    def test_media_que_cai_mais_de_20_por_cento_volta_a_ser_sugerida(self):
-        # Outubro passa de 300 para 150: 450 / 3 = 150, 25% abaixo de 200
-        self.mudar_outubro('150.00')
-
-        self.assertEqual(self.sugestoes()['Mercado']['suggested_value'], '150.00')
+        self.assertNotIn('salario_padraodegasto', tabelas)
+        self.assertNotIn('salario_sugestaorecusada', tabelas)

@@ -33,8 +33,9 @@ Plano do mês (PLANO-14, PLANO-18, PLANO-19, PLANO-22, PLANO-23, AD-058):
 - O valor de cada parte sai de `calculo.dividir` sobre o total do mês: os
   fixos primeiro e os percentuais sobre o que sobra (AD-056).
 - No rascunho, o previsto de cada categoria é o ajuste do mês, quando
-  existe; senão, o maior valor entre o padrão e a soma dos certos, mais os
-  gastos planejados.
+  existe; senão, o maior valor entre a média do mês (`padroes.medias`,
+  PMES-35) e a soma dos certos, mais os gastos planejados (PMES-36, AD-063).
+  A média é recalculada a cada mês; o ajuste vale só no mês dele (PMES-37).
 - Cada parte mostra o valor, a soma dos previstos das categorias dela, o
   livre (valor menos previsto) e o excesso, quando o previsto passa do valor.
 - As categorias "Fora dos potes" com previsto maior que zero vêm num grupo
@@ -90,9 +91,9 @@ from reports import regras
 from transactions.classes import mapa_de_classes
 from transactions.models import Transaction
 
-from . import entradas, plano
+from . import entradas, padroes, plano
 from .calculo import dividir
-from .models import CategoriaNaParte, GastoPlanejado, GestaoDoSalario, PadraoDeGasto, PlanoDoMes, PrevistoAjustado
+from .models import CategoriaNaParte, GastoPlanejado, GestaoDoSalario, PlanoDoMes, PrevistoAjustado
 from .padroes import categorias_principais
 from .referencias import historico, referencia_da_classe
 
@@ -238,8 +239,8 @@ def _certo_em_json(certo):
 
 
 def _categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano):
-    """As categorias principais ativas com o padrão, os certos, o ajuste, os planejados e o previsto."""
-    padroes = dict(PadraoDeGasto.objects.filter(user=usuario).values_list('categoria_id', 'valor'))
+    """As categorias principais ativas com a média, os certos, o ajuste, os planejados e o previsto."""
+    medias = padroes.medias(usuario, ano, mes)
     certos_do_mes = certos(usuario, ano, mes)
     ajustes, planejados, rotas = {}, {}, None
     if plano_do_mes is not None and plano_do_mes.aplicado_em is not None:
@@ -252,7 +253,7 @@ def _categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano):
             planejados.setdefault(gasto.categoria_id, []).append(gasto)
     linhas = []
     for categoria in categorias_principais(usuario):
-        padrao = padroes.get(categoria.pk)
+        padrao = medias[categoria.pk]['average']
         lista = certos_do_mes.get(categoria.pk, [])
         soma_dos_certos = sum((c['amount'] for c in lista), ZERO)
         do_mes = planejados.get(categoria.pk, [])
@@ -264,7 +265,7 @@ def _categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano):
         elif ajuste is not None:
             previsto = ajuste
         else:
-            previsto = max(padrao or ZERO, soma_dos_certos) + soma_dos_planejados
+            previsto = max(padrao, soma_dos_certos) + soma_dos_planejados
         linhas.append({
             'categoria': categoria, 'parte': mapa_do_plano.get(categoria.pk), 'padrao': padrao,
             'certos': lista, 'soma_dos_certos': soma_dos_certos, 'planejados': do_mes,

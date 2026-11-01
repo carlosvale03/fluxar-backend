@@ -32,7 +32,7 @@ VALOR_FIXO_MINIMO = 'O valor fixo deve ser de pelo menos R$ 0,01.'
 PERCENTUAL_FORA_DO_INTERVALO = 'O percentual deve ficar entre 0,01% e 100%.'
 CAMPO_OBRIGATORIO = 'Este campo é obrigatório.'
 CEM = Decimal('100')
-# Padrão de gasto, previsto e valor esperado do mês (PLANO-10)
+# Previsto e valor esperado do mês (PLANO-10)
 VALOR_FORA_DO_INTERVALO = 'Informe um valor entre zero e R$ 9.999.999.999,99.'
 VALOR_MAXIMO = Decimal('9999999999.99')
 # Escrita no plano de um mês fora do atual e do seguinte (PLANO-25)
@@ -198,11 +198,6 @@ def campo_de_valor_do_plano(**kwargs):
         max_digits=20, decimal_places=2, min_value=Decimal('0'), max_value=VALOR_MAXIMO,
         error_messages=mensagens, **kwargs,
     )
-
-
-class SpendingPatternSerializer(serializers.Serializer):
-    """O valor mensal do padrão de gasto de uma categoria (PLANO-09, PLANO-10)."""
-    value = campo_de_valor_do_plano()
 
 
 def campo_de_categoria_do_plano():

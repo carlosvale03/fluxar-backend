@@ -9,8 +9,6 @@ Gestão do salário (AD-026, AD-053).
 - `ItemDaDivisao`: o que cada parte gerou na divisão.
 - `SaidaDescontada`: cada saída da conta do salário descontada de uma parte
   na divisão (AD-057).
-- `PadraoDeGasto` e `SugestaoRecusada`: o valor mensal de referência de uma
-  categoria e a recusa de uma sugestão (PLANO-07 a PLANO-12).
 - `CategoriaNaParte`: o mapa de categorias nas partes do plano (PLANO-01 a
   PLANO-06).
 - `PlanoDoMes`, `PrevistoAjustado` e `GastoPlanejado`: o plano de um mês, o
@@ -172,44 +170,6 @@ class SaidaDescontada(models.Model):
 
     def __str__(self):
         return f'Saída descontada {self.pk}'
-
-
-class PadraoDeGasto(models.Model):
-    """
-    Quanto o usuário costuma gastar por mês numa categoria principal de
-    despesa (PLANO-09). O app nunca muda o valor sozinho; só mostra a média
-    ao lado (PLANO-11).
-    """
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='padroes_de_gasto')
-    categoria = models.ForeignKey('transactions.Category', on_delete=models.CASCADE, related_name='+')
-    valor = models.DecimalField(max_digits=12, decimal_places=2)
-    atualizado_em = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(fields=['user', 'categoria'], name='padrao_de_gasto_unico_por_categoria'),
-        ]
-
-    def __str__(self):
-        return f'Padrão de gasto {self.pk}'
-
-
-class SugestaoRecusada(models.Model):
-    """
-    Uma sugestão de padrão recusada, com a média do momento: a categoria volta
-    a ser sugerida quando a média muda mais de 20% (PLANO-12).
-    """
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
-    categoria = models.ForeignKey('transactions.Category', on_delete=models.CASCADE, related_name='+')
-    media_na_recusa = models.DecimalField(max_digits=12, decimal_places=2)
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(fields=['user', 'categoria'], name='sugestao_recusada_unica_por_categoria'),
-        ]
-
-    def __str__(self):
-        return f'Sugestão recusada {self.pk}'
 
 
 class CategoriaNaParte(models.Model):

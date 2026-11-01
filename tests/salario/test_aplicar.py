@@ -9,10 +9,10 @@ from decimal import Decimal
 
 from budgets.models import Budget
 from salario import planejamento
-from salario.models import GestaoDoSalario, PadraoDeGasto, PlanoDoMes, PrevistoAjustado
+from salario.models import GestaoDoSalario, PlanoDoMes, PrevistoAjustado
 from transactions.models import Category, ClasseDeDespesa
 
-from .base import SalarioTestCase, categoria, despesa, distribuir, hoje_em, receita
+from .base import SalarioTestCase, categoria, despesa, distribuir, hoje_em, media_de, receita
 from .test_ids_das_partes import seis_potes
 
 
@@ -28,7 +28,7 @@ class AplicarTestCase(SalarioTestCase):
         essencial = ClasseDeDespesa.objects.get(user=self.a.usuario, nome='Essencial')
         self.mercado = categoria(self.a, 'Mercado', classe=essencial)
         self.lazer = Category.objects.get(user=self.a.usuario, name='Lazer', type='EXPENSE')
-        PadraoDeGasto.objects.create(user=self.a.usuario, categoria=self.mercado, valor=Decimal('400.00'))
+        media_de(self.a, self.mercado, '400.00')
         # As categorias nas partes sugeridas, gravadas (AD-061)
         distribuir(self.a.usuario)
 
@@ -121,8 +121,8 @@ class AplicarTests(AplicarTestCase):
         self.assertEqual(self.previsto(corpo, 'Mercado'), '450.00')
         self.assertEqual(self.necessidades(corpo)['forecast_total'], '450.00')
         self.assertEqual(self.necessidades(corpo)['free'], '1750.00')
-        # O padrão continua o mesmo
-        self.assertEqual(PadraoDeGasto.objects.get(categoria=self.mercado).valor, Decimal('400.00'))
+        # Dezembro continua com a média (AD-063)
+        self.assertEqual(self.previsto(planejamento.montar(self.a.usuario, 2026, 12), 'Mercado'), '400.00')
 
     def test_no_aplicado_um_certo_novo_nao_sobe_o_previsto(self):
         planejamento.aplicar(self.a.usuario, 2026, 11)

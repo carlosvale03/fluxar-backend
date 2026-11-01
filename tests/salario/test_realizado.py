@@ -9,10 +9,9 @@ from decimal import Decimal
 from budgets.models import Budget
 from budgets.services import BudgetService
 from salario import planejamento
-from salario.models import PadraoDeGasto
 from transactions.models import Category, ClasseDeDespesa
 
-from .base import SalarioTestCase, categoria, despesa, distribuir, hoje_em, receita
+from .base import SalarioTestCase, categoria, despesa, distribuir, hoje_em, media_de, receita
 from .test_ids_das_partes import seis_potes
 
 
@@ -30,7 +29,7 @@ class RealizadoTestCase(SalarioTestCase):
         self.feira = categoria(self.a, 'Feira', mae=self.mercado)
         self.saude = categoria(self.a, 'Saúde', classe=essencial)
         self.lazer = Category.objects.get(user=self.a.usuario, name='Lazer', type='EXPENSE')
-        PadraoDeGasto.objects.create(user=self.a.usuario, categoria=self.mercado, valor=Decimal('400.00'))
+        media_de(self.a, self.mercado, '400.00')
         # Mercado: R$ 460,00 gastos, R$ 160,00 deles na subcategoria Feira
         despesa(self.a, '300.00', date(2026, 11, 3), self.mercado)
         despesa(self.a, '160.00', date(2026, 11, 9), self.feira)
@@ -61,7 +60,7 @@ class RealizadoTests(RealizadoTestCase):
         self.assertEqual(mercado['deviation'], 15.0)
 
     def test_gasto_abaixo_do_previsto_da_desvio_negativo(self):
-        PadraoDeGasto.objects.filter(categoria=self.mercado).update(valor=Decimal('500.00'))
+        planejamento.ajustar(self.a.usuario, 2026, 11, self.mercado, Decimal('500.00'))
 
         mercado = self.categoria(self.parte(self.montar(), 'Necessidades'), 'Mercado')
 
@@ -90,7 +89,7 @@ class RealizadoTests(RealizadoTestCase):
     # PLANO-33 --------------------------------------------------------------
 
     def test_a_parte_soma_o_realizado_e_calcula_o_desvio_sobre_a_soma_dos_previstos(self):
-        PadraoDeGasto.objects.create(user=self.a.usuario, categoria=self.saude, valor=Decimal('200.00'))
+        media_de(self.a, self.saude, '200.00')
         despesa(self.a, '40.00', date(2026, 11, 10), self.saude)
 
         necessidades = self.parte(self.montar(), 'Necessidades')

@@ -14,14 +14,6 @@ urlpatterns = [
     path('salary/divisions/<uuid:pk>/', views.SalaryDivisionDetailView.as_view(), name='salary-division-detail'),
     path('salary/divisions/<uuid:pk>/undo/', views.SalaryDivisionUndoView.as_view(), name='salary-division-undo'),
     path('salary/spending-patterns/', views.SpendingPatternsView.as_view(), name='salary-spending-patterns'),
-    path(
-        'salary/spending-patterns/<uuid:category_id>/', views.SpendingPatternView.as_view(),
-        name='salary-spending-pattern',
-    ),
-    path(
-        'salary/spending-patterns/<uuid:category_id>/dismiss/', views.SpendingPatternDismissView.as_view(),
-        name='salary-spending-pattern-dismiss',
-    ),
     path('salary/category-parts/', views.CategoryPartsView.as_view(), name='salary-category-parts'),
     path('salary/month-plan/', views.MonthPlanView.as_view(), name='salary-month-plan'),
     path('salary/month-plan/forecast/', views.MonthPlanForecastView.as_view(), name='salary-month-plan-forecast'),

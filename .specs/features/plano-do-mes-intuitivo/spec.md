@@ -301,7 +301,7 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-32 | P1: Potes numa coluna, sem ruído | T5 | Implementing |
 | PMES-33 | P1: Potes numa coluna, sem ruído | - | Pending |
 | PMES-34 | P1: Potes numa coluna, sem ruído | - | Pending |
-| PMES-35 | P1: Previsto recalculado todo mês | - | Pending |
+| PMES-35 | P1: Previsto recalculado todo mês | T7 | Implementing |
 | PMES-36 | P1: Previsto recalculado todo mês | - | Pending |
 | PMES-37 | P1: Previsto recalculado todo mês | - | Pending |
 | PMES-38 | P1: Previsto recalculado todo mês | - | Pending |
@@ -320,8 +320,8 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-51 | P2: Um valor de salário na Partilha | T8 | Implementing |
 | PMES-52 | P2: Um valor de salário na Partilha | - | Pending |
 | PMES-53 | P1: Previsto recalculado todo mês | - | Pending |
-| PMES-54 | P1: Previsto recalculado todo mês | - | Pending |
-| PMES-55 | P1: Previsto recalculado todo mês | - | Pending |
+| PMES-54 | P1: Previsto recalculado todo mês | T7 | Implementing |
+| PMES-55 | P1: Previsto recalculado todo mês | T7 | Implementing |
 | PMES-56 | P1: Tela que se lê de relance | - | Pending |
 | PMES-57 | P1: Tela que se lê de relance | - | Pending |
 | PMES-58 | P1: Tela que se lê de relance | - | Pending |
@@ -330,7 +330,7 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-61 | P1: Tela que se lê de relance | - | Pending |
 | PMES-62 | P1: Tela que se lê de relance | - | Pending |
 
-**Coverage:** 62 total, 21 mapped to tasks, 41 unmapped ⚠️
+**Coverage:** 62 total, 24 mapped to tasks, 38 unmapped ⚠️
 
 ---
 

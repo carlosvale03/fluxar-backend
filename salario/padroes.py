@@ -1,38 +1,34 @@
 """
-Padrões de gasto por categoria (PLANO-07 a PLANO-13).
+Média do mês por categoria (PMES-35, PMES-54, AD-063).
 
-- Média: o gasto mensal de cada categoria principal de despesa nos 3 últimos
-  meses completos pela `report_date`, com as subcategorias somadas na
-  principal e o mês sem gasto contando zero (PLANO-08). Os gastos são os de
-  `regras.despesas`, sem os ajustes de saldo (REL-03). Quem tem menos
-  histórico usa os meses que existem (`referencias.meses_do_historico`,
-  SALARIO-56).
-- Sugestão: categoria principal de despesa ativa, sem padrão salvo, com gasto
-  em pelo menos 2 dos 3 meses, ou em todos com menos de 3 (PLANO-07,
-  PLANO-13); o valor é a média arredondada para cima no real inteiro.
-- Recusa: guarda a média do momento; a categoria volta a ser sugerida quando
-  a média muda mais de 20% sobre ela (PLANO-12).
-- O padrão salvo nunca muda sozinho: a média atual vai ao lado (PLANO-11).
+- Janela: os 3 últimos meses completos antes do mês planejado e já
+  encerrados no calendário de Brasília (AD-008); para o mês seguinte ao
+  atual, a mesma janela do atual. Quem tem menos histórico usa os meses que
+  existem desde o mês da primeira transação (SALARIO-56).
+- Média: o gasto mensal de cada categoria principal de despesa na janela,
+  pela `report_date`, com as subcategorias somadas na principal e o mês sem
+  gasto contando zero, arredondado para cima no real inteiro. Os gastos são
+  os de `regras.despesas`, sem os ajustes de saldo (REL-03).
+- A média só vale com gasto em pelo menos 2 meses da janela, ou em todos
+  com menos de 3 meses de histórico; nos outros casos é zero.
+- Não existe padrão salvo nem recusa: a média é recalculada a cada mês, e o
+  painel "Padrões de gasto" só a mostra (PMES-54, PMES-55).
 """
-import logging
 from decimal import ROUND_CEILING, Decimal
 
-from django.db.models import Sum
+from django.db.models import Min, Sum
 from django.db.models.functions import Coalesce
 
+from accounts.faturas import dia_no_mes, mes_anterior
 from core.valores import CENTAVO, dinheiro
 from reports import regras
-from transactions.models import Category
+from transactions.models import Category, Transaction
 
-from .models import PadraoDeGasto, SugestaoRecusada
-from .referencias import MESES_DO_HISTORICO, meses_do_historico
-
-logger = logging.getLogger(__name__)
+from .models import CategoriaNaParte
 
 ZERO = Decimal('0.00')
-MESES_COM_GASTO_PARA_SUGERIR = 2
-# Variação da média que faz uma recusa deixar de valer (PLANO-12)
-VARIACAO_DA_RECUSA = Decimal('0.20')
+MESES_DA_MEDIA = 3
+MESES_COM_GASTO_PARA_A_MEDIA = 2
 
 
 def categorias_principais(usuario):
@@ -40,6 +36,26 @@ def categorias_principais(usuario):
     return list(
         Category.objects.filter(user=usuario, type='EXPENSE', is_active=True, parent__isnull=True).order_by('name')
     )
+
+
+def janela(ano, mes):
+    """
+    `[(ano, mes)]` dos 3 meses completos antes do mês planejado e já
+    encerrados, do mais antigo ao mais recente (PMES-35).
+    """
+    ano, mes = min((ano, mes), regras.mes_atual())
+    mes_ant, ano_ant = mes_anterior(mes, ano)
+    return regras.meses_do_calendario(dia_no_mes(ano_ant, mes_ant, 1), MESES_DA_MEDIA)
+
+
+def _meses_com_historico(usuario, ano, mes):
+    """Os meses da janela a partir do mês da primeira transação (SALARIO-56)."""
+    primeira = Transaction.objects.filter(
+        user=usuario, is_balance_adjustment=False,
+    ).aggregate(primeira=Min('report_date'))['primeira']
+    if primeira is None:
+        return []
+    return [(a, m) for a, m in janela(ano, mes) if (a, m) >= (primeira.year, primeira.month)]
 
 
 def _gastos_por_mes(usuario, meses):
@@ -61,116 +77,49 @@ def _gastos_por_mes(usuario, meses):
     }
 
 
-def _resumo(usuario):
-    """`(quantidade de meses, {categoria: soma}, {categoria: meses com gasto})` da janela."""
-    meses = meses_do_historico(usuario)
-    somas, meses_com_gasto = {}, {}
-    for (categoria, _ano, _mes), valor in _gastos_por_mes(usuario, meses).items():
-        somas[categoria] = somas.get(categoria, ZERO) + valor
-        if valor > 0:
-            meses_com_gasto[categoria] = meses_com_gasto.get(categoria, 0) + 1
-    return len(meses), somas, meses_com_gasto
-
-
-def medias_por_categoria(usuario):
-    """`{categoria principal: média mensal}` na janela do histórico (PLANO-08)."""
-    quantidade, somas, _ = _resumo(usuario)
-    if not quantidade:
-        return {}
-    return {categoria: soma / quantidade for categoria, soma in somas.items()}
-
-
-def meses_com_gasto(usuario):
-    """`{categoria principal: em quantos meses da janela teve gasto}` (PLANO-07, PLANO-13)."""
-    return _resumo(usuario)[2]
-
-
-def valor_sugerido(media):
-    """A média arredondada para cima no real inteiro (PLANO-08)."""
+def arredondar(media):
+    """A média arredondada para cima no real inteiro (PMES-35)."""
     return media.to_integral_value(rounding=ROUND_CEILING).quantize(CENTAVO)
 
 
-def recusa_vale(media_na_recusa, media):
-    """Se a recusa ainda vale: a média não mudou mais de 20% sobre a da recusa (PLANO-12)."""
-    return abs(media.quantize(CENTAVO) - media_na_recusa) <= media_na_recusa * VARIACAO_DA_RECUSA
-
-
-def sugestoes(usuario):
-    """As sugestões de padrão, por nome da categoria (PLANO-07, PLANO-12, PLANO-13)."""
-    quantidade, somas, com_gasto = _resumo(usuario)
-    if not quantidade:
-        return []
-    minimo = MESES_COM_GASTO_PARA_SUGERIR if quantidade >= MESES_DO_HISTORICO else quantidade
-    com_padrao = set(PadraoDeGasto.objects.filter(user=usuario).values_list('categoria_id', flat=True))
-    recusas = dict(SugestaoRecusada.objects.filter(user=usuario).values_list('categoria_id', 'media_na_recusa'))
-    lista = []
+def medias(usuario, ano, mes):
+    """
+    `{id da categoria principal: {average, months, spent_months}}` do mês
+    planejado: a média do mês (zero sem gasto suficiente), o gasto de cada mês
+    da janela e em quantos deles houve gasto (PMES-35).
+    """
+    meses = _meses_com_historico(usuario, ano, mes)
+    gastos = _gastos_por_mes(usuario, meses)
+    minimo = MESES_COM_GASTO_PARA_A_MEDIA if len(meses) >= MESES_DA_MEDIA else len(meses)
+    resultado = {}
     for categoria in categorias_principais(usuario):
-        if categoria.pk in com_padrao or com_gasto.get(categoria.pk, 0) < minimo:
-            continue
-        media = somas[categoria.pk] / quantidade
-        if categoria.pk in recusas and recusa_vale(recusas[categoria.pk], media):
-            continue
-        lista.append({
-            'categoria': categoria, 'media': media, 'valor': valor_sugerido(media),
-            'meses_com_gasto': com_gasto[categoria.pk],
-        })
-    return lista
+        do_mes = [{'year': a, 'month': m, 'spent': gastos.get((categoria.pk, a, m), ZERO)} for a, m in meses]
+        com_gasto = sum(1 for item in do_mes if item['spent'] > 0)
+        media = ZERO
+        if meses and com_gasto >= minimo:
+            media = arredondar(sum((item['spent'] for item in do_mes), ZERO) / len(meses))
+        resultado[categoria.pk] = {'average': media, 'months': do_mes, 'spent_months': com_gasto}
+    return resultado
 
 
-def salvar(usuario, categoria, valor):
-    """Cria ou atualiza o padrão da categoria (PLANO-09)."""
-    padrao, _ = PadraoDeGasto.objects.update_or_create(
-        user=usuario, categoria=categoria, defaults={'valor': valor},
-    )
-    # Só ids (AD-019)
-    logger.info('Padrão de gasto salvo usuario=%s categoria=%s', usuario.pk, categoria.pk)
-    return padrao
-
-
-def excluir(usuario, categoria):
-    """Apaga o padrão da categoria, se existir."""
-    PadraoDeGasto.objects.filter(user=usuario, categoria=categoria).delete()
-
-
-def recusar(usuario, categoria):
-    """Recusa a sugestão da categoria, guardando a média do momento (PLANO-12)."""
-    media = medias_por_categoria(usuario).get(categoria.pk, ZERO)
-    SugestaoRecusada.objects.update_or_create(
-        user=usuario, categoria=categoria, defaults={'media_na_recusa': media.quantize(CENTAVO)},
-    )
-
-
-def padroes_em_json(usuario):
-    """
-    Os padrões salvos das categorias ativas, com a média atual ao lado
-    (PLANO-11), e as sugestões (PLANO-07).
-    """
-    quantidade, somas, _ = _resumo(usuario)
-
-    def media(categoria_id):
-        return somas.get(categoria_id, ZERO) / quantidade if quantidade else ZERO
-
-    salvos = (
-        PadraoDeGasto.objects.filter(
-            user=usuario, categoria__is_active=True, categoria__type='EXPENSE', categoria__parent__isnull=True,
-        )
-        .select_related('categoria').order_by('categoria__name')
-    )
+def consulta(usuario, ano, mes):
+    """O corpo do painel "Padrões de gasto": a média, os meses e o pote de cada categoria (PMES-54)."""
+    potes = {
+        linha.categoria_id: {'id': str(linha.parte_id), 'name': linha.parte.nome}
+        for linha in CategoriaNaParte.objects.filter(gestao__user=usuario, parte__isnull=False).select_related('parte')
+    }
+    das_categorias = medias(usuario, ano, mes)
     return {
-        'months_used': quantidade,
-        'patterns': [
+        'months': [{'year': a, 'month': m} for a, m in _meses_com_historico(usuario, ano, mes)],
+        'categories': [
             {
-                'category': str(padrao.categoria_id), 'category_name': padrao.categoria.name,
-                'value': dinheiro(padrao.valor), 'average': dinheiro(media(padrao.categoria_id)),
+                'category': str(categoria.pk), 'category_name': categoria.name,
+                'part': potes.get(categoria.pk),
+                'average': dinheiro(das_categorias[categoria.pk]['average']),
+                'months': [
+                    {**item, 'spent': dinheiro(item['spent'])} for item in das_categorias[categoria.pk]['months']
+                ],
             }
-            for padrao in salvos
-        ],
-        'suggestions': [
-            {
-                'category': str(s['categoria'].pk), 'category_name': s['categoria'].name,
-                'suggested_value': dinheiro(s['valor']), 'average': dinheiro(s['media']),
-                'months_with_spending': s['meses_com_gasto'],
-            }
-            for s in sugestoes(usuario)
+            for categoria in categorias_principais(usuario)
         ],
     }
