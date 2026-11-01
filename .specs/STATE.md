@@ -458,6 +458,22 @@
 - **Date**: 2026-10-10
 - **Status**: active
 
+### AD-058
+- **Decision**: O plano do mês da Partilha tem dois estados. No rascunho, o previsto de cada categoria é calculado (ajuste do mês, ou o maior valor entre padrão e certos, mais os gastos planejados). Ao aplicar, as Rotas do mês são gravadas, e daí em diante a Rota (`Budget.amount_limit`) é o previsto: ajustar o previsto ou mudar os gastos planejados grava na Rota, e editar a Rota muda o plano.
+- **Reason**: o usuário decidiu que o previsto vira a Rota; com a Rota como fonte depois de aplicar, não há dois registros do mesmo número para sincronizar.
+- **Trade-off**: depois de aplicar, um certo novo não sobe o previsto sozinho; a interface avisa quando os certos passam do previsto.
+- **Scope**: planejamento-das-partes, orcamentos.
+- **Date**: 2026-11-01
+- **Status**: active
+
+### AD-059
+- **Decision**: Salvar o plano de divisão atualiza no lugar as partes enviadas com `id`, cria as sem `id` e exclui as que não vieram. Quando nenhuma parte antiga continua no plano, o mapa de categorias nas partes é apagado (troca de modelo); quando só algumas saem, as categorias delas ficam "Sem parte".
+- **Reason**: o mapa de categorias aponta para as partes, e o salvar antigo recriava todas, trocando os ids a cada gravação.
+- **Trade-off**: a interface precisa mandar o `id` das partes que vieram do plano salvo.
+- **Scope**: gestao-do-salario, planejamento-das-partes.
+- **Date**: 2026-11-01
+- **Status**: active
+
 ## Handoff
 
 - **Feature**: `importacao-completa` concluída, nos dois repositórios
