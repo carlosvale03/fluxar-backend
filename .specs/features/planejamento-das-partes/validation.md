@@ -6,9 +6,60 @@
 **Date**: 2026-11-01
 **Spec**: `.specs/features/planejamento-das-partes/spec.md`
 **Verifier**: independente (autor ≠ verificador), sensor leve
-**Iteração**: 2 de 3
+**Iteração**: 3 de 3 (limite atingido; escalado ao usuário)
 
-## Iteração 2
+## Iteração 3
+
+O veredito segue FAIL. O F4 agora morre, mas duas mutações vizinhas na mesma lista sobrevivem: tirar de `PlanoDoMes` as categorias das partes (`src/components/salario/PlanoDoMes.tsx:175`) ou as categorias "Sem parte" com previsto (`:176`) deixa os 174 testes de `tests/salario` passando. O único teste que olha as opções de categoria vindas do `PlanoDoMes` usa um plano em que a categoria esperada está só em `without_forecast`. Como esta é a terceira e última iteração permitida, o loop de correção para aqui e a decisão volta ao usuário.
+
+### Diff ranges
+
+| Repo | Range | HEAD | Commits |
+| ---- | ----- | ---- | ------- |
+| fluxar-backend | `docs/spec-planejamento-das-partes..feat/planejamento-das-partes` | `54f5266` | 19 (nenhum commit depois de `54f5266`; `git diff 54f5266 HEAD` vazio) |
+| fluxar-frontend | `development..feat/planejamento-das-partes` | `6126170` | 10 (novo: `6126170`, só `tests/salario/plano-do-mes.test.tsx`) |
+
+### Teste novo (gap F4 da iteração 2)
+
+`tests/salario/plano-do-mes.test.tsx:146` monta um plano com "Presentes" só em `unassigned.without_forecast` (`part: null`, `forecast: "0.00"`, `:147`), abre "Novo gasto planejado", clica em "Categoria" e espera `findByRole("option", { name: "Presentes" })` (`:159`). Assere o resultado da spec (PLANO-35: a categoria sem parte e sem previsto pode receber um gasto planejado), não a implementação. A fixture passou a `excess: "0.00"` (`:65`), fechando o Minor da iteração 2.
+
+Ressalva: o título fala em "nos padrões", mas o teste só abre o formulário de gasto planejado. Como o `PadroesDeGasto` recebe a mesma lista `categorias` (`PlanoDoMes.tsx:308` e `:315`), a mutação F4 é morta pelos dois caminhos; o painel de padrões em si não é aberto. Minor.
+
+### Sensor da iteração 3
+
+Scratch: `git worktree add --detach` no scratchpad da sessão em `6126170`, junção de `node_modules` para o frontend, arquivo restaurado com `git checkout --` entre mutações, junção removida com `rmdir` e worktree com `git worktree remove --force`. `git status --porcelain`: frontend `?? AGENTS.md` antes e depois; backend vazio antes e depois. `git worktree list` mostra só a árvore principal no fim.
+
+| # | File:line | Mutação | Resultado |
+| - | --------- | ------- | --------- |
+| F4 | `src/components/salario/PlanoDoMes.tsx:177` | remove `...(plano?.unassigned?.without_forecast ?? [])` | ✅ Morto: `plano-do-mes.test.tsx:159` (173 de 174 passam) |
+| F8 | `src/components/salario/PlanoDoMes.tsx:176` | remove `...(plano?.unassigned?.categories ?? [])` (fica só `without_forecast`) | ❌ Sobreviveu (174 de 174 passam) |
+| F9 | `src/components/salario/PlanoDoMes.tsx:175` | remove `...partes.flatMap((p) => p.categories)` | ❌ Sobreviveu (174 de 174 passam) |
+
+**Sensor depth**: leve (3 mutações)
+**Result**: 1 de 3 mortos - FAIL ❌
+
+`tests/salario/gasto-planejado.test.tsx` e `tests/salario/padroes.test.tsx` testam os dois componentes recebendo `categorias` direto por prop; nada confere quais categorias o `PlanoDoMes` monta e repassa, salvo o caso de `without_forecast`.
+
+### Gates na árvore real
+
+- Frontend: `npx tsc --noEmit -p . --incremental false` sem erros (exit 0); `npm test` 114 arquivos, 676 testes, OK (base 675, +1 do teste novo).
+- Backend: sem commit novo desde `54f5266` (`git log 54f5266..HEAD` vazio); vale o gate da iteração 2 (1728 testes OK, `makemigrations --check` limpo).
+
+### Gap aberto
+
+1. **Major - mutantes F8 e F9 sobreviventes (PLANO-09, PLANO-35).** Se o `PlanoDoMes` deixar de oferecer as categorias das partes ou as "Sem parte" com previsto, o usuário não consegue criar padrão nem gasto planejado para elas e nenhum teste acusa. Correção: em `tests/salario/plano-do-mes.test.tsx`, um plano com uma categoria numa parte (ex.: "Mercado" em `p-nec`), uma em `unassigned.categories` com previsto (ex.: "Diversos") e uma em `without_forecast` ("Presentes"); abrir "Novo gasto planejado" e esperar as três opções; repetir no painel de padrões para cobrir o título do teste.
+
+### Requirement Traceability Update (iteração 3)
+
+| Requirement | Previous Status | New Status |
+| ----------- | --------------- | ---------- |
+| PLANO-09, PLANO-35 | ❌ Needs Fix (F4) | ❌ Needs Fix (F8, F9; F4 fechado) |
+
+**Next steps**: limite de 3 iterações atingido. O usuário decide entre aceitar o teste da lista de categorias do `PlanoDoMes` como dívida registrada ou autorizar uma quarta rodada (teste acima + novo Verifier).
+
+---
+
+## Iteração 2 (histórico)
 
 O veredito segue FAIL por um único motivo: o mutante F4 sobreviveu. O `PlanoDoMes` passou a incluir `unassigned.without_forecast` na lista de categorias do painel de padrões e do formulário de gasto planejado (`src/components/salario/PlanoDoMes.tsx:177`), e nenhum teste confere isso; tirar a linha deixa os 173 testes de `tests/salario` passando. É justamente o caminho da interface que o gap 3 pedia para PLANO-09 e PLANO-35. As demais lacunas da iteração 1 estão fechadas ou registradas, e os mutantes B2, F1 e F2 agora morrem.
 
