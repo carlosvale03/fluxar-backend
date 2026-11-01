@@ -474,6 +474,30 @@
 - **Date**: 2026-11-01
 - **Status**: active
 
+### AD-060
+- **Decision**: O total do mês da Partilha é a soma das entradas que o usuário escolhe para aquele mês (`EntradaDoMes`, uma linha por transação de receita, com `OneToOne` na transação). Enquanto o mês não tem entradas confirmadas, vale a sugestão calculada; sem entradas nem sugestão, o valor esperado informado. A média do histórico deixa de ser total e vira dica. Substitui o total por categoria de salário no mês do calendário (PLANO-15 e PLANO-16).
+- **Reason**: o salário que cai no fim do mês paga o mês seguinte, e o usuário não conseguia corrigir um total calculado sozinho.
+- **Trade-off**: o usuário confirma as entradas todo mês (com sugestão pronta); cada receita conta para um mês só.
+- **Scope**: plano-do-mes-intuitivo, planejamento-das-partes, gestao-do-salario (base da prévia do plano).
+- **Date**: 2026-11-01
+- **Status**: active
+
+### AD-061
+- **Decision**: No mapa de categorias da Partilha, categoria sem linha gravada está "A distribuir" e não conta em nenhum pote; linha com parte nula é "Fora dos potes", escolhida pelo usuário. A sugestão inicial (PLANO-02, PLANO-03) só aparece como sugestão para aceitar.
+- **Reason**: "Medir antes de opinar": o pote só soma o que o usuário confirmou, e a escolha feita uma vez vale para todos os meses.
+- **Trade-off**: até aceitar as sugestões, os potes mostram previsto zero.
+- **Scope**: plano-do-mes-intuitivo, planejamento-das-partes.
+- **Date**: 2026-11-01
+- **Status**: active
+
+### AD-062
+- **Decision**: O aviso de excesso do pote no Plano do mês usa fundo tingido de alerta e ícone, sem listra lateral. É uma exceção à D-05 do `PRODUCT.md`, restrita a esse aviso.
+- **Reason**: PMES-34, aprovado na spec, a partir da avaliação de design que proíbe a listra lateral como acento.
+- **Trade-off**: o app passa a ter dois estilos de alerta até a D-05 ser revista.
+- **Scope**: plano-do-mes-intuitivo (frontend).
+- **Date**: 2026-11-01
+- **Status**: active
+
 ## Handoff
 
 - **Feature**: `planejamento-das-partes` concluída, nos dois repositórios
