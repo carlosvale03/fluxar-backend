@@ -293,8 +293,8 @@ T13 → T18 → T19
 
 **Done when**:
 
-- [ ] Testes: Mercado previsto R$ 400 com R$ 460 gastos mostra desvio de 15% (PLANO-32); a parte soma o realizado das categorias e calcula o desvio sobre a soma dos previstos (PLANO-33); parte com previsto zero devolve desvio nulo (PLANO-34); despesa pendente não entra no realizado; mês seguinte vem sem realizado
-- [ ] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+- [x] Testes: Mercado previsto R$ 400 com R$ 460 gastos mostra desvio de 15% (PLANO-32); a parte soma o realizado das categorias e calcula o desvio sobre a soma dos previstos (PLANO-33); parte com previsto zero devolve desvio nulo (PLANO-34); despesa pendente não entra no realizado; mês seguinte vem sem realizado
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
 
 **Tests**: integration
 **Gate**: quick

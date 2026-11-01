@@ -58,12 +58,22 @@ Ajuste do previsto e gastos planejados (PLANO-24, PLANO-35, PLANO-37):
   ou excluir um gasto planejado soma ou subtrai no ajuste do rascunho,
   quando existe, e no limite da Rota do aplicado, excluindo a Rota que
   chega a zero (PLANO-30).
+
+Realizado e desvio no mês atual (PLANO-32 a PLANO-34):
+
+- O realizado de cada categoria é o gasto da Rota dela no mês: as despesas
+  de `regras.despesas` (sem as pendentes nem os ajustes de saldo) da
+  categoria e das subcategorias dela, como em `BudgetService`.
+- O desvio é o realizado menos o previsto, em percentual sobre o previsto
+  (D-09); a parte soma o realizado das categorias e calcula o desvio sobre a
+  soma dos previstos. Com previsto zero, o desvio é nulo.
+- Fora do mês atual, realizado e desvio vêm nulos.
 """
 import logging
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.utils import timezone
 from django.db.models.functions import Coalesce
 
@@ -84,6 +94,7 @@ from .referencias import historico, referencia_da_classe
 logger = logging.getLogger(__name__)
 
 ZERO = Decimal('0.00')
+CEM = Decimal('100')
 
 # Origens do total do mês (PLANO-15 a PLANO-17)
 SALARIO = 'salario'
@@ -242,6 +253,31 @@ def _categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano):
     return linhas
 
 
+def realizado(usuario, ano, mes):
+    """`{id da categoria principal: gasto no mês}`, como o gasto das Rotas (PLANO-32)."""
+    inicio, fim = regras.limites_do_mes(ano, mes)
+    somas = (
+        regras.despesas(usuario, inicio, fim).filter(category__isnull=False)
+        .annotate(categoria_principal=Coalesce('category__parent_id', 'category_id'))
+        .values('categoria_principal').order_by().annotate(total=Sum('amount'))
+    )
+    return {soma['categoria_principal']: soma['total'] for soma in somas}
+
+
+def desvio(gasto, previsto):
+    """O realizado menos o previsto, em percentual do previsto; nulo sem gasto ou com previsto zero (PLANO-34)."""
+    if gasto is None or previsto <= 0:
+        return None
+    return float(((gasto - previsto) * CEM / previsto).quantize(Decimal('0.01')))
+
+
+def _realizado_em_json(gasto, previsto):
+    return {
+        'spent': dinheiro(gasto) if gasto is not None else None,
+        'deviation': desvio(gasto, previsto),
+    }
+
+
 def _categoria_em_json(linha):
     return {
         'category': str(linha['categoria'].pk),
@@ -255,11 +291,12 @@ def _categoria_em_json(linha):
         ],
         'adjusted': dinheiro(linha['ajuste']) if linha['ajuste'] is not None else None,
         'forecast': dinheiro(linha['previsto']),
+        **_realizado_em_json(linha['realizado'], linha['previsto']),
     }
 
 
 def montar(usuario, ano, mes):
-    """O corpo de `GET /salary/month-plan/` para o mês (PLANO-14 a PLANO-23)."""
+    """O corpo de `GET /salary/month-plan/` para o mês (PLANO-14 a PLANO-23, PLANO-32 a PLANO-34)."""
     gestao = plano.gestao_de(usuario)
     corpo = {
         'year': ano, 'month': mes,
@@ -281,6 +318,12 @@ def montar(usuario, ano, mes):
     if total is not None:
         valores = {item.parte.pk: item.valor for item in dividir(total, partes).itens}
     linhas = _categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa(usuario, gestao, partes))
+    gastos = realizado(usuario, ano, mes) if corpo['is_current_month'] else None
+    for linha in linhas:
+        linha['realizado'] = gastos.get(linha['categoria'].pk, ZERO) if gastos is not None else None
+
+    def soma_do_realizado(lista):
+        return sum((linha['realizado'] for linha in lista), ZERO) if gastos is not None else None
 
     corpo_das_partes = []
     for parte in partes:
@@ -294,9 +337,11 @@ def montar(usuario, ano, mes):
             'forecast_total': dinheiro(previsto),
             'free': dinheiro(valor - previsto) if valor is not None else None,
             'excess': dinheiro(max(ZERO, previsto - valor)) if valor is not None else None,
+            **_realizado_em_json(soma_do_realizado(das_categorias), previsto),
             'categories': [_categoria_em_json(linha) for linha in das_categorias],
         })
     sem_parte = [linha for linha in linhas if linha['parte'] is None and linha['previsto'] > 0]
+    previsto_sem_parte = sum((linha['previsto'] for linha in sem_parte), ZERO)
     return {
         **corpo,
         'total': dinheiro(total) if total is not None else None,
@@ -307,7 +352,8 @@ def montar(usuario, ano, mes):
         ),
         'parts': corpo_das_partes,
         'unassigned': {
-            'forecast_total': dinheiro(sum((linha['previsto'] for linha in sem_parte), ZERO)),
+            'forecast_total': dinheiro(previsto_sem_parte),
+            **_realizado_em_json(soma_do_realizado(sem_parte), previsto_sem_parte),
             'categories': [_categoria_em_json(linha) for linha in sem_parte],
         },
     }

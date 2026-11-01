@@ -241,9 +241,9 @@ Each requirement gets a unique ID for tracking across design, tasks, and validat
 | PLANO-29 | P1: O plano vira as Rotas | T7 | Implementing |
 | PLANO-30 | P1: O plano vira as Rotas | T7 | Implementing |
 | PLANO-31 | P1: O plano vira as Rotas | - | Pending |
-| PLANO-32 | P2: Previsto e realizado no mês | - | Pending |
-| PLANO-33 | P2: Previsto e realizado no mês | - | Pending |
-| PLANO-34 | P2: Previsto e realizado no mês | - | Pending |
+| PLANO-32 | P2: Previsto e realizado no mês | T9 | Implementing |
+| PLANO-33 | P2: Previsto e realizado no mês | T9 | Implementing |
+| PLANO-34 | P2: Previsto e realizado no mês | T9 | Implementing |
 | PLANO-35 | P2: Gastos planejados do mês | T8 | Implementing |
 | PLANO-36 | P2: Gastos planejados do mês | - | Pending |
 | PLANO-37 | P2: Gastos planejados do mês | T8 | Implementing |
