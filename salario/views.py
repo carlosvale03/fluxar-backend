@@ -20,13 +20,14 @@ from transactions.models import Category
 
 from . import divisao, padroes, planejamento, plano
 from .calculo import dividir
-from .models import DivisaoDoSalario
+from .models import DivisaoDoSalario, GastoPlanejado
 from .modelos import MODELOS, REGRA_DOS_MODELOS
 from .referencias import referencias
 from .serializers import (
-    CategoryPartSerializer, DivisionCreateSerializer, DivisionPreviewSerializer, MonthPlanSerializer,
-    MonthQuerySerializer, PlanSerializer, SalaryCategoriesSerializer, SimulateSerializer,
-    SpendingPatternSerializer, conferir_mes, conferir_soma,
+    SEM_PLANO_DE_DIVISAO, CategoryPartSerializer, DivisionCreateSerializer, DivisionPreviewSerializer,
+    ForecastSerializer, MonthPlanSerializer, MonthQuerySerializer, MonthSerializer, PlannedExpenseSerializer,
+    PlanSerializer, SalaryCategoriesSerializer, SimulateSerializer, SpendingPatternSerializer, conferir_mes,
+    conferir_soma,
 )
 
 PERMISSOES = [permissions.IsAuthenticated, RecursoLiberado('gestao_do_salario')]
@@ -321,3 +322,76 @@ class MonthPlanView(ParametrosConhecidosMixin, APIView):
         conferir_mes(dados, planejamento.meses_planejaveis())
         planejamento.informar_valor_esperado(request.user, dados['year'], dados['month'], dados['expected_amount'])
         return Response(planejamento.montar(request.user, dados['year'], dados['month']))
+
+
+def mes_planejavel(request, classe):
+    """Os dados validados de uma escrita no plano do mês, só no atual e no seguinte (PLANO-25)."""
+    dados = validar(classe, request)
+    conferir_mes(dados, planejamento.meses_planejaveis())
+    return dados
+
+
+class MonthPlanForecastView(APIView):
+    """
+    `PUT /salary/month-plan/forecast/`: grava o previsto de uma categoria com
+    `{year, month, category, value}` só naquele mês, sem mudar o padrão
+    (PLANO-24); no plano aplicado, grava o limite da Rota, e zero exclui a
+    Rota (AD-058, PLANO-30). Devolve o plano do mês.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def put(self, request):
+        dados = mes_planejavel(request, ForecastSerializer)
+        planejamento.ajustar(request.user, dados['year'], dados['month'], dados['category'], dados['value'])
+        return Response(planejamento.montar(request.user, dados['year'], dados['month']))
+
+
+class MonthPlanApplyView(APIView):
+    """
+    `POST /salary/month-plan/apply/`: grava as Rotas do mês com `{year,
+    month}` (PLANO-26 a PLANO-28, PLANO-30). Aplicar de novo deixa as Rotas
+    iguais. Sem plano de divisão salvo, 400. Devolve o plano do mês, aplicado.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def post(self, request):
+        dados = mes_planejavel(request, MonthSerializer)
+        gestao = plano.gestao_de(request.user)
+        if gestao is None or not gestao.plano_salvo:
+            raise ValidationError({'detail': SEM_PLANO_DE_DIVISAO})
+        planejamento.aplicar(request.user, dados['year'], dados['month'])
+        return Response(planejamento.montar(request.user, dados['year'], dados['month']))
+
+
+class MonthPlanPlannedView(APIView):
+    """
+    `POST /salary/month-plan/planned/`: inclui um gasto só daquele mês com
+    `{year, month, description, category, value}` (PLANO-35, PLANO-36).
+    Devolve 201 com o plano do mês.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def post(self, request):
+        dados = mes_planejavel(request, PlannedExpenseSerializer)
+        planejamento.incluir_planejado(
+            request.user, dados['year'], dados['month'], dados['category'], dados['description'], dados['value'],
+        )
+        return Response(
+            planejamento.montar(request.user, dados['year'], dados['month']), status=status.HTTP_201_CREATED,
+        )
+
+
+class MonthPlanPlannedDetailView(APIView):
+    """
+    `DELETE /salary/month-plan/planned/<id>/`: exclui o gasto planejado e o
+    tira do previsto e, no aplicado, da Rota (PLANO-37). O de outro usuário
+    recebe 404 (AD-010). Devolve o plano do mês do gasto.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def delete(self, request, pk):
+        gasto = get_object_or_404(GastoPlanejado, pk=pk, plano__gestao__user=request.user)
+        ano, mes = gasto.plano.ano, gasto.plano.mes
+        conferir_mes({'year': ano, 'month': mes}, planejamento.meses_planejaveis())
+        planejamento.excluir_planejado(request.user, gasto)
+        return Response(planejamento.montar(request.user, ano, mes))

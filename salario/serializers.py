@@ -37,6 +37,7 @@ VALOR_FORA_DO_INTERVALO = 'Informe um valor entre zero e R$ 9.999.999.999,99.'
 VALOR_MAXIMO = Decimal('9999999999.99')
 # Escrita no plano de um mês fora do atual e do seguinte (PLANO-25)
 MES_NAO_PLANEJAVEL = 'Só o mês atual e o seguinte podem ser planejados.'
+SEM_PLANO_DE_DIVISAO = 'Salve um plano de divisão para planejar as partes.'
 
 
 def conta_disponivel(conta):
@@ -204,15 +205,20 @@ class SpendingPatternSerializer(serializers.Serializer):
     value = campo_de_valor_do_plano()
 
 
+def campo_de_categoria_do_plano():
+    """Uma categoria principal de despesa ativa do usuário (AD-010)."""
+    return OwnedPrimaryKeyRelatedField(
+        queryset=Category.objects.filter(type='EXPENSE', is_active=True, parent__isnull=True),
+        not_found_message=CATEGORIA_NAO_ENCONTRADA,
+    )
+
+
 class CategoryPartSerializer(serializers.Serializer):
     """
     A parte de uma categoria principal de despesa ativa; `part` nulo é "Sem
     parte" (PLANO-04). Categoria e parte só do usuário (AD-010).
     """
-    category = OwnedPrimaryKeyRelatedField(
-        queryset=Category.objects.filter(type='EXPENSE', is_active=True, parent__isnull=True),
-        not_found_message=CATEGORIA_NAO_ENCONTRADA,
-    )
+    category = campo_de_categoria_do_plano()
     part = OwnedPrimaryKeyRelatedField(
         queryset=ParteDoPlano.objects.all(), owner_field='gestao__user', not_found_message=PARTE_NAO_ENCONTRADA,
         allow_null=True,
@@ -234,6 +240,19 @@ class MonthQuerySerializer(MonthSerializer):
 class MonthPlanSerializer(MonthSerializer):
     """O valor esperado do mês, usado como total sem salário nem histórico (PLANO-17); nulo apaga."""
     expected_amount = campo_de_valor_do_plano(allow_null=True)
+
+
+class ForecastSerializer(MonthSerializer):
+    """O previsto de uma categoria só naquele mês (PLANO-24); no aplicado, o limite da Rota (AD-058)."""
+    category = campo_de_categoria_do_plano()
+    value = campo_de_valor_do_plano()
+
+
+class PlannedExpenseSerializer(MonthSerializer):
+    """Um gasto que só acontece naquele mês: descrição, categoria e valor maior que zero (PLANO-35, PLANO-36)."""
+    description = serializers.CharField(max_length=120, error_messages={'blank': CAMPO_OBRIGATORIO})
+    category = campo_de_categoria_do_plano()
+    value = serializers.DecimalField(max_digits=12, decimal_places=2, validators=[validar_valor_positivo])
 
 
 def conferir_mes(dados, planejaveis):

@@ -352,6 +352,291 @@ T13 → T18 → T19
 
 ---
 
+### Phase 4: Interface da Partilha
+
+```
+T13 → T14 → T19
+T13 → T15 → T19
+T13 → T16 → T17 → T19
+T13 → T18 → T19
+```
+
+---
+
+## Task Breakdown
+
+### Phase 1: Fundação no backend
+
+### T1: Criar os modelos do planejamento
+
+**What**: Criar `PadraoDeGasto`, `SugestaoRecusada`, `CategoriaNaParte`, `PlanoDoMes`, `PrevistoAjustado` e `GastoPlanejado` com as restrições do design, a migração e a inclusão em `MODELOS_DO_USUARIO`.
+**Where**: `salario/models.py`
+**Depends on**: None
+**Reuses**: padrão de `GestaoDoSalario` e `ParteDoPlano`; lista de limpeza da AD-050
+**Requirement**: PLANO-01, PLANO-06
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [x] Migração gerada; `makemigrations --check` limpo
+- [x] Testes: a mesma categoria não entra duas vezes no mapa da mesma gestão; excluir uma parte deixa a linha do mapa com `parte` nula; excluir a categoria apaga padrão, linha do mapa, ajuste e gasto planejado; a limpeza dos dados apaga os modelos novos
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+
+**Tests**: integration
+**Gate**: quick
+**Commit**: `feat: cria os modelos do planejamento das partes`
+
+---
+
+### T2: Manter os ids das partes ao salvar o plano
+
+**What**: `salvar_plano` atualiza no lugar as partes com `id`, cria as sem `id`, exclui as que sumiram e apaga o mapa quando nenhuma parte antiga continua (AD-059); `PlanPartSerializer` aceita `id` opcional, só das partes do próprio plano.
+**Where**: `salario/plano.py`
+**Depends on**: T1
+**Reuses**: `salvar_plano`, `OwnedPrimaryKeyRelatedField`
+**Requirement**: PLANO-05, PLANO-06
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [x] Testes: salvar com os mesmos ids mantém os ids e o mapa; salvar sem nenhum id antigo apaga o mapa (PLANO-05); salvar sem uma das partes deixa as categorias dela "Sem parte" (PLANO-06); `id` de parte de outro usuário responde 400 igual a inexistente
+- [x] Os testes existentes de `tests/salario` continuam passando sem mudança de asserção
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test --noinput`
+
+**Tests**: integration
+**Gate**: full
+**Commit**: `fix: mantém os ids das partes ao salvar o plano de divisão`
+
+---
+
+### Phase 2: Regras do planejamento
+
+### T3: Calcular padrões de gasto e sugestões
+
+**What**: Criar `salario/padroes.py` com médias por categoria principal, meses com gasto, sugestões, salvar, excluir, recusar e o JSON dos padrões.
+**Where**: `salario/padroes.py`
+**Depends on**: T1
+**Reuses**: `referencias.meses_do_historico`, `regras.despesas`, `regras.limites_do_mes`
+**Requirement**: PLANO-07, PLANO-08, PLANO-09, PLANO-11, PLANO-12, PLANO-13
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [x] Testes 1:1: gastos de R$ 300, R$ 0 e R$ 401 sugerem R$ 234 (PLANO-08); gasto em 1 de 3 meses não sugere (PLANO-07); subcategoria soma na principal; categoria com padrão salvo não é sugerida e mostra a média ao lado (PLANO-11); recusa some até a média mudar mais de 20% (PLANO-12); com 2 meses de histórico, só sugere com gasto nos 2 (PLANO-13); ajuste de saldo fica fora
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+
+**Tests**: integration
+**Gate**: quick
+**Commit**: `feat: sugere padrões de gasto pelo histórico das categorias`
+
+---
+
+### T4: Montar o mapa de categorias nas partes
+
+**What**: Em `salario/planejamento.py`, `mapa` com a sugestão inicial e `mover` para gravar a parte de uma categoria.
+**Where**: `salario/planejamento.py`
+**Depends on**: T2
+**Reuses**: `mapa_de_classes` (AD-052), `referencia_da_classe`, `normalizar`
+**Requirement**: PLANO-01, PLANO-02, PLANO-03, PLANO-04
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [x] Testes: no 50/30/20, Mercado (Essencial) vai para Essenciais e Lazer (Dispensável) para Dispensáveis; nos seis potes, Educação vai para a parte Educação pelo nome, acima da classe; classe sem parte correspondente fica "Sem parte"; classe com duas partes vai para a primeira (PLANO-03); `mover` grava e o `mapa` devolve a escolha, inclusive "Sem parte"; categoria inativa e categoria de receita ficam fora
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+
+**Tests**: integration
+**Gate**: quick
+**Commit**: `feat: monta o mapa de categorias nas partes do plano`
+
+---
+
+### T5: Calcular o total do mês e os certos
+
+**What**: Em `salario/planejamento.py`, `meses_planejaveis`, `total_do_mes` com a origem e `certos` agrupados pela categoria principal, com a origem de cada um.
+**Where**: `salario/planejamento.py`
+**Depends on**: T1
+**Reuses**: `plano.categorias_de_salario`, `referencias.historico`, `regras.limites_do_mes`, `regras.mes_atual`
+**Requirement**: PLANO-15, PLANO-16, PLANO-17, PLANO-20, PLANO-21, PLANO-25
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [x] Testes: salário efetivado e pendente no mês somam (PLANO-15); sem salário, média do histórico com origem `estimativa` (PLANO-16); sem histórico, o `valor_esperado` com origem `informado`, e sem ele `None` (PLANO-17); recorrente, parcela de compra no cartão no mês dela e despesa pendente entram como certos com a origem certa, e despesa avulsa efetivada não (PLANO-20, PLANO-21); ajuste de saldo fica fora; `meses_planejaveis` em 31/12 devolve dezembro e janeiro do ano seguinte
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+
+**Tests**: integration
+**Gate**: quick
+**Commit**: `feat: calcula o total do mês e os gastos certos por categoria`
+
+---
+
+### T6: Montar o plano do mês no rascunho
+
+**What**: Em `salario/planejamento.py`, `montar` com o valor das partes por `dividir`, o previsto de cada categoria, o livre, o excesso e o grupo "Sem parte".
+**Where**: `salario/planejamento.py`
+**Depends on**: T3, T4, T5
+**Reuses**: `calculo.dividir`, `plano.partes_do_plano`
+**Requirement**: PLANO-14, PLANO-18, PLANO-19, PLANO-22, PLANO-23
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [x] Testes 1:1: R$ 4.000 nos seis potes dá Necessidades R$ 2.200 e, com Mercado a R$ 400, livre de R$ 1.800 (PLANO-14, PLANO-18); previsto = maior entre padrão e certos (padrão R$ 400 e certos R$ 450 dá R$ 450), mais os planejados (PLANO-19); parte com previsto acima do valor devolve o excesso (PLANO-22); categorias "Sem parte" com previsto vêm no grupo próprio, fora do livre (PLANO-23); fixos saem antes dos percentuais (AD-056); sem plano de divisão, `has_plan` falso; categoria desativada fica fora
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+
+**Tests**: integration
+**Gate**: quick
+**Commit**: `feat: monta o plano do mês com o previsto de cada parte`
+
+---
+
+### T7: Aplicar o plano nas Rotas
+
+**What**: Em `salario/planejamento.py`, `aplicar` grava as Rotas do mês sob trava do `PlanoDoMes`, e `montar` passa a ler o previsto da Rota no mês aplicado (AD-058).
+**Where**: `salario/planejamento.py`
+**Depends on**: T6
+**Reuses**: `budgets.Budget`, `unique_budget_per_category_month`
+**Requirement**: PLANO-26, PLANO-27, PLANO-28, PLANO-29, PLANO-30
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [x] Testes: aplicar cria a Rota de Mercado com limite R$ 400 (PLANO-26); Rota manual de categoria sem previsto fica igual (PLANO-27); aplicar duas vezes não cria Rota repetida e deixa os limites iguais (PLANO-28); mudar o limite da Rota para R$ 450 faz `montar` mostrar R$ 450 (PLANO-29); categoria planejada que vai a zero tem a Rota excluída na próxima aplicação (PLANO-30); os ajustes do rascunho são apagados ao aplicar; nova receita de salário depois de aplicar muda o valor das partes sem mudar as Rotas (Edge Cases)
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test --noinput`
+
+**Tests**: integration
+**Gate**: full
+**Commit**: `feat: aplica o plano do mês nas Rotas`
+
+---
+
+### T8: Ajustar o previsto e incluir gastos planejados
+
+**What**: Em `salario/planejamento.py`, `ajustar`, `incluir_planejado` e `excluir_planejado` no rascunho e no aplicado.
+**Where**: `salario/planejamento.py`
+**Depends on**: T7
+**Reuses**: `aplicar` (T7) para manter a Rota
+**Requirement**: PLANO-24, PLANO-35, PLANO-37
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [x] Testes: ajuste no rascunho vale só naquele mês e não muda o padrão (PLANO-24); ajuste no aplicado grava a Rota; planejado de R$ 100 em novembro soma ao previsto de novembro e não de dezembro (PLANO-35); excluir o planejado tira do previsto e, no aplicado, da Rota, excluindo a Rota que chega a zero (PLANO-37, PLANO-30); com ajuste no rascunho, incluir um planejado soma no ajuste
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+
+**Tests**: integration
+**Gate**: quick
+**Commit**: `feat: ajusta o previsto e inclui gastos planejados no mês`
+
+---
+
+### T9: Mostrar o realizado e o desvio no mês atual
+
+**What**: Em `salario/planejamento.py`, `montar` acrescenta no mês atual o realizado e o desvio por categoria e por parte.
+**Where**: `salario/planejamento.py`
+**Depends on**: T7
+**Reuses**: `BudgetService.get_budget_usage`, `regras.despesas`
+**Requirement**: PLANO-32, PLANO-33, PLANO-34
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [x] Testes: Mercado previsto R$ 400 com R$ 460 gastos mostra desvio de 15% (PLANO-32); a parte soma o realizado das categorias e calcula o desvio sobre a soma dos previstos (PLANO-33); parte com previsto zero devolve desvio nulo (PLANO-34); despesa pendente não entra no realizado; mês seguinte vem sem realizado
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+
+**Tests**: integration
+**Gate**: quick
+**Commit**: `feat: mostra o realizado e o desvio de cada parte no mês`
+
+---
+
+### Phase 3: Rotas da API
+
+### T10: Expor as rotas dos padrões de gasto
+
+**What**: `GET /salary/spending-patterns/`, `PUT` e `DELETE /salary/spending-patterns/<category_id>/` e `POST .../dismiss/`, com serializers e travas.
+**Where**: `salario/views.py`
+**Depends on**: T3
+**Reuses**: `validar`, `PERMISSOES`, `get_owned_or_400`, `RecursoLiberado`
+**Requirement**: PLANO-07, PLANO-09, PLANO-10, PLANO-12, PLANO-31
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [x] Testes de API: lista com salvos e sugestões; `PUT` com R$ -1 e com R$ 10.000.000.000,00 responde 400 com "Informe um valor entre zero e R$ 9.999.999.999,99." no campo `value` (PLANO-10); categoria de outro usuário responde 404; `orcamentos` travado responde 403 (PLANO-31); recusar some da lista
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+
+**Tests**: integration
+**Gate**: quick
+**Commit**: `feat: expõe as rotas dos padrões de gasto`
+
+---
+
+### T11: Expor o mapa de categorias e a leitura do plano do mês
+
+**What**: `PUT /salary/category-parts/`, `GET /salary/month-plan/` e `PUT /salary/month-plan/` (valor esperado), com a validação dos meses.
+**Where**: `salario/views.py`
+**Depends on**: T9
+**Reuses**: `ParametrosConhecidosMixin`, `OwnedPrimaryKeyRelatedField`
+**Requirement**: PLANO-04, PLANO-14, PLANO-17, PLANO-25, PLANO-31
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [x] Testes de API: mover categoria grava e o `GET` reflete; parte ou categoria de outro usuário responde 400 igual a inexistente; `GET` de um mês passado responde 200; `PUT` em mês passado responde 400 com "Só o mês atual e o seguinte podem ser planejados."; parâmetro desconhecido responde 400 (AD-022); `gestao_do_salario` travado responde 403
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+
+**Tests**: integration
+**Gate**: quick
+**Commit**: `feat: expõe o mapa de categorias e o plano do mês`
+
+---
+
 ### T12: Expor o ajuste, a aplicação e os gastos planejados
 
 **What**: `PUT /salary/month-plan/forecast/`, `POST /salary/month-plan/apply/`, `POST /salary/month-plan/planned/` e `DELETE /salary/month-plan/planned/<id>/`.
