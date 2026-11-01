@@ -678,8 +678,8 @@ T13 → T18 → T19
 
 **Done when**:
 
-- [ ] Tipos com dinheiro em texto (AD-041) e datas `AAAA-MM-DD`
-- [ ] Gate check passes: `npx tsc --noEmit -p . --incremental false`
+- [x] Tipos com dinheiro em texto (AD-041) e datas `AAAA-MM-DD`
+- [x] Gate check passes: `npx tsc --noEmit -p . --incremental false`
 
 **Tests**: none
 **Gate**: build
@@ -702,8 +702,8 @@ T13 → T18 → T19
 
 **Done when**:
 
-- [ ] Testes: editar o plano salvo envia o `id` de cada parte; escolher um modelo envia as partes sem `id`; parte nova adicionada no editor vai sem `id`
-- [ ] Gate check passes: `npx vitest run tests/salario`
+- [x] Testes: editar o plano salvo envia o `id` de cada parte; escolher um modelo envia as partes sem `id`; parte nova adicionada no editor vai sem `id`
+- [x] Gate check passes: `npx vitest run tests/salario`
 
 **Tests**: unit
 **Gate**: quick
@@ -726,8 +726,8 @@ T13 → T18 → T19
 
 **Done when**:
 
-- [ ] Testes: aceitar envia o valor sugerido; editar envia o valor digitado; erro 400 aparece junto do campo com o valor preservado; recusar tira a sugestão; padrão salvo mostra "Média dos últimos 3 meses"; sem padrões nem sugestões mostra "Nenhum padrão no histórico. Crie um padrão para cada categoria que você quer acompanhar."
-- [ ] Gate check passes: `npx vitest run tests/salario`
+- [x] Testes: aceitar envia o valor sugerido; editar envia o valor digitado; erro 400 aparece junto do campo com o valor preservado; recusar tira a sugestão; padrão salvo mostra "Média dos últimos 3 meses"; sem padrões nem sugestões mostra "Nenhum padrão no histórico. Crie um padrão para cada categoria que você quer acompanhar."
+- [x] Gate check passes: `npx vitest run tests/salario`
 
 **Tests**: unit
 **Gate**: quick
@@ -750,8 +750,8 @@ T13 → T18 → T19
 
 **Done when**:
 
-- [ ] Testes: mudar a parte chama o mapa; editar o previsto chama o ajuste; abrir mostra os certos separados por "Recorrente", "Cartão ou parcela" e "Pendente"; no mês atual mostra realizado e "Desvio de 15%"; em mês passado não há campo editável
-- [ ] Gate check passes: `npx vitest run tests/salario`
+- [x] Testes: mudar a parte chama o mapa; editar o previsto chama o ajuste; abrir mostra os certos separados por "Recorrente", "Cartão ou parcela" e "Pendente"; no mês atual mostra realizado e "Desvio de 15%"; em mês passado não há campo editável
+- [x] Gate check passes: `npx vitest run tests/salario`
 
 **Tests**: unit
 **Gate**: quick
@@ -774,8 +774,8 @@ T13 → T18 → T19
 
 **Done when**:
 
-- [ ] Testes: mostra valor, previsto e livre da parte; com excesso de R$ 120, mostra "O previsto passa desta parte em R$ 120,00. Mova categorias ou reduza previstos."; o grupo "Sem parte" mostra o total sem livre; parte com previsto zero mostra o realizado sem desvio
-- [ ] Gate check passes: `npx vitest run tests/salario`
+- [x] Testes: mostra valor, previsto e livre da parte; com excesso de R$ 120, mostra "O previsto passa desta parte em R$ 120,00. Mova categorias ou reduza previstos."; o grupo "Sem parte" mostra o total sem livre; parte com previsto zero mostra o realizado sem desvio
+- [x] Gate check passes: `npx vitest run tests/salario`
 
 **Tests**: unit
 **Gate**: quick
@@ -798,8 +798,8 @@ T13 → T18 → T19
 
 **Done when**:
 
-- [ ] Testes: enviar com os três campos chama a API; campo vazio ou valor zero mostra o erro no campo sem enviar; erro do backend aparece no campo; excluir chama a API e fecha
-- [ ] Gate check passes: `npx vitest run tests/salario`
+- [x] Testes: enviar com os três campos chama a API; campo vazio ou valor zero mostra o erro no campo sem enviar; erro do backend aparece no campo; excluir chama a API e fecha
+- [x] Gate check passes: `npx vitest run tests/salario`
 
 **Tests**: unit
 **Gate**: quick
@@ -822,8 +822,8 @@ T13 → T18 → T19
 
 **Done when**:
 
-- [ ] Testes: sem plano salvo mostra "Salve um plano de divisão para planejar as partes."; total estimado mostra "Estimativa pela média dos últimos meses"; sem total pede o valor esperado e o envia; troca entre o mês atual e o seguinte; mês passado em só leitura; "Aplicar nas Rotas" chama a API e mostra o estado aplicado; recurso travado mostra o nome do recurso que falta
-- [ ] Gate check passes: `npx tsc --noEmit -p . --incremental false && npm test`, `npm run lint` sem erros novos e `npm run build`
+- [x] Testes: sem plano salvo mostra "Salve um plano de divisão para planejar as partes."; total estimado mostra "Estimativa pela média dos últimos meses"; sem total pede o valor esperado e o envia; troca entre o mês atual e o seguinte; mês passado em só leitura; "Aplicar nas Rotas" chama a API e mostra o estado aplicado; recurso travado mostra o nome do recurso que falta
+- [x] Gate check passes: `npx tsc --noEmit -p . --incremental false && npm test`, `npm run lint` sem erros novos e `npm run build`
 
 **Tests**: unit
 **Gate**: build
