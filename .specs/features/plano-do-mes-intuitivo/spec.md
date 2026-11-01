@@ -288,11 +288,11 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-47 | P2: Conferir e aplicar o mês | - | Pending |
 | PMES-48 | P2: Conferir e aplicar o mês | - | Pending |
 | PMES-49 | P2: Conferir e aplicar o mês | - | Pending |
-| PMES-50 | P2: Um valor de salário na Partilha | - | Pending |
-| PMES-51 | P2: Um valor de salário na Partilha | - | Pending |
+| PMES-50 | P2: Um valor de salário na Partilha | T8 | Implementing |
+| PMES-51 | P2: Um valor de salário na Partilha | T8 | Implementing |
 | PMES-52 | P2: Um valor de salário na Partilha | - | Pending |
 
-**Coverage:** 52 total, 19 mapped to tasks, 33 unmapped ⚠️
+**Coverage:** 52 total, 21 mapped to tasks, 31 unmapped ⚠️
 
 ---
 

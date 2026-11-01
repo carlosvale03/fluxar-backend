@@ -332,10 +332,10 @@ Cria também `concluir_assistente`.
 
 **Done when**:
 
-- [ ] Testes:
+- [x] Testes:
   - com as entradas de novembro confirmadas em R$ 4.437,00, `month_salary` traz `amount` "4437.00";
   - só com sugestão, vem nulo.
-- [ ] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
 
 **Tests**: integration
 **Gate**: quick
