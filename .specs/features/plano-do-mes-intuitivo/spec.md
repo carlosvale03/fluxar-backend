@@ -267,10 +267,10 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 
 | Requirement ID | Story | Phase | Status |
 | -------------- | ----- | ----- | ------ |
-| PMES-01 | P1: Salário do mês escolhido pelo usuário | T3 | Implementing |
+| PMES-01 | P1: Salário do mês escolhido pelo usuário | T3, T9 | Implementing |
 | PMES-02 | P1: Salário do mês escolhido pelo usuário | - | Pending |
-| PMES-03 | P1: Salário do mês escolhido pelo usuário | T1, T3 | Implementing |
-| PMES-04 | P1: Salário do mês escolhido pelo usuário | T1, T3 | Implementing |
+| PMES-03 | P1: Salário do mês escolhido pelo usuário | T1, T3, T9 | Implementing |
+| PMES-04 | P1: Salário do mês escolhido pelo usuário | T1, T3, T9 | Implementing |
 | PMES-05 | P1: Salário do mês escolhido pelo usuário | T3 | Implementing |
 | PMES-06 | P1: Salário do mês escolhido pelo usuário | T3 | Implementing |
 | PMES-07 | P1: Salário do mês escolhido pelo usuário | T3, T4 | Implementing |
@@ -280,7 +280,7 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-11 | P1: Salário do mês escolhido pelo usuário | T4 | Implementing |
 | PMES-12 | P1: Salário do mês escolhido pelo usuário | T3, T4 | Implementing |
 | PMES-13 | P1: Salário do mês escolhido pelo usuário | T4 | Implementing |
-| PMES-14 | P1: Salário do mês escolhido pelo usuário | - | Pending |
+| PMES-14 | P1: Salário do mês escolhido pelo usuário | T9 | Implementing |
 | PMES-15 | P1: Categorias nos potes, definidas uma vez | T5 | Implementing |
 | PMES-16 | P1: Categorias nos potes, definidas uma vez | T5 | Implementing |
 | PMES-17 | P1: Categorias nos potes, definidas uma vez | T5 | Implementing |
@@ -330,7 +330,7 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-61 | P1: Tela que se lê de relance | - | Pending |
 | PMES-62 | P1: Tela que se lê de relance | - | Pending |
 
-**Coverage:** 62 total, 32 mapped to tasks, 30 unmapped ⚠️
+**Coverage:** 62 total, 33 mapped to tasks, 29 unmapped ⚠️
 
 ---
 

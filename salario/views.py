@@ -17,14 +17,14 @@ from core.travas import RecursoLiberado
 from core.valores import dinheiro
 from reports import regras
 
-from . import divisao, padroes, planejamento, plano
+from . import divisao, entradas, padroes, planejamento, plano
 from .calculo import dividir
 from .models import DivisaoDoSalario, GastoPlanejado
 from .modelos import MODELOS, REGRA_DOS_MODELOS
 from .referencias import referencias
 from .serializers import (
     SEM_PLANO_DE_DIVISAO, CategoryPartSerializer, DivisionCreateSerializer, DivisionPreviewSerializer,
-    ForecastSerializer, MonthPlanSerializer, MonthQuerySerializer, MonthSerializer, PlannedExpenseSerializer,
+    ForecastSerializer, MonthIncomesSerializer, MonthPlanSerializer, MonthQuerySerializer, MonthSerializer, PlannedExpenseSerializer,
     PlanSerializer, SalaryCategoriesSerializer, SimulateSerializer, conferir_mes, conferir_soma,
 )
 
@@ -281,6 +281,38 @@ class MonthPlanView(ParametrosConhecidosMixin, APIView):
         dados = validar(MonthPlanSerializer, request)
         conferir_mes(dados, planejamento.meses_planejaveis())
         planejamento.informar_valor_esperado(request.user, dados['year'], dados['month'], dados['expected_amount'])
+        return Response(planejamento.montar(request.user, dados['year'], dados['month']))
+
+
+class MonthPlanIncomesView(ParametrosConhecidosMixin, APIView):
+    """
+    `GET /salary/month-plan/incomes/?year=&month=`: a janela do mês e as
+    receitas dela com `selected`, `suggested` e `used_in`, por padrão do mês
+    atual (PMES-01, PMES-04 a PMES-06).
+
+    `PUT /salary/month-plan/incomes/`: confirma as entradas do mês com
+    `{year, month, transactions}` (PMES-03), só no mês atual e no seguinte
+    (PMES-14). A receita que já conta em outro mês recebe 400 (PMES-04).
+    Devolve o plano do mês, como o `GET /salary/month-plan/`.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+    parametros_permitidos = frozenset({'year', 'month'})
+
+    def get(self, request):
+        serializer = MonthQuerySerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        ano, mes = regras.mes_atual()
+        ano = serializer.validated_data.get('year', ano)
+        mes = serializer.validated_data.get('month', mes)
+        inicio, fim = entradas.janela(ano, mes)
+        return Response({
+            'window': {'start': inicio.isoformat(), 'end': fim.isoformat()},
+            'incomes': entradas.listagem(request.user, ano, mes),
+        })
+
+    def put(self, request):
+        dados = mes_planejavel(request, MonthIncomesSerializer)
+        entradas.confirmar(request.user, dados['year'], dados['month'], dados['transactions'])
         return Response(planejamento.montar(request.user, dados['year'], dados['month']))
 
 

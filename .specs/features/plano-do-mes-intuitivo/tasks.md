@@ -372,7 +372,7 @@ T23 → T24
 
 **Done when**:
 
-- [ ] Testes de API:
+- [x] Testes de API:
   - o `GET` lista a janela com `selected`, `suggested` e `used_in`;
   - o `PUT` responde 200 com o plano;
   - entrada de outro mês responde 400 com a mensagem exata;
@@ -380,7 +380,7 @@ T23 → T24
   - mês passado responde 400 com "Só o mês atual e o seguinte podem ser planejados.";
   - recurso travado responde 403;
   - parâmetro desconhecido responde 400.
-- [ ] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
 
 **Tests**: integration
 **Gate**: quick

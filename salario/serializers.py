@@ -17,7 +17,7 @@ from rest_framework import serializers
 from accounts.models import Account
 from core.fields import (
     CATEGORIA_NAO_ENCONTRADA, CONTA_NAO_ENCONTRADA, META_NAO_ENCONTRADA, PARTE_NAO_ENCONTRADA,
-    RECEBIMENTO_NAO_ENCONTRADO,
+    RECEBIMENTO_NAO_ENCONTRADO, TRANSACAO_NAO_ENCONTRADA,
     OwnedPrimaryKeyRelatedField,
 )
 from core.valores import CENTAVO, validar_valor_positivo
@@ -235,6 +235,18 @@ class MonthQuerySerializer(MonthSerializer):
 class MonthPlanSerializer(MonthSerializer):
     """O valor esperado do mês, usado como total sem salário nem histórico (PLANO-17); nulo apaga."""
     expected_amount = campo_de_valor_do_plano(allow_null=True)
+
+
+class MonthIncomesSerializer(MonthSerializer):
+    """
+    As entradas escolhidas para o mês (PMES-03): só receitas do usuário, sem
+    ajuste de saldo; as demais recebem a mensagem de inexistente (AD-010).
+    Lista vazia apaga a escolha (Edge Cases).
+    """
+    transactions = OwnedPrimaryKeyRelatedField(
+        many=True, queryset=Transaction.objects.filter(type='INCOME', is_balance_adjustment=False),
+        not_found_message=TRANSACAO_NAO_ENCONTRADA,
+    )
 
 
 class ForecastSerializer(MonthSerializer):
