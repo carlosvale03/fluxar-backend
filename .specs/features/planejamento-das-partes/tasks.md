@@ -173,8 +173,8 @@ T13 → T18 → T19
 
 **Done when**:
 
-- [ ] Testes: no 50/30/20, Mercado (Essencial) vai para Essenciais e Lazer (Dispensável) para Dispensáveis; nos seis potes, Educação vai para a parte Educação pelo nome, acima da classe; classe sem parte correspondente fica "Sem parte"; classe com duas partes vai para a primeira (PLANO-03); `mover` grava e o `mapa` devolve a escolha, inclusive "Sem parte"; categoria inativa e categoria de receita ficam fora
-- [ ] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+- [x] Testes: no 50/30/20, Mercado (Essencial) vai para Essenciais e Lazer (Dispensável) para Dispensáveis; nos seis potes, Educação vai para a parte Educação pelo nome, acima da classe; classe sem parte correspondente fica "Sem parte"; classe com duas partes vai para a primeira (PLANO-03); `mover` grava e o `mapa` devolve a escolha, inclusive "Sem parte"; categoria inativa e categoria de receita ficam fora
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
 
 **Tests**: integration
 **Gate**: quick
