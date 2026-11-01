@@ -35,14 +35,30 @@ Plano do mês (PLANO-14, PLANO-18, PLANO-19, PLANO-22, PLANO-23, AD-058):
   livre (valor menos previsto) e o excesso, quando o previsto passa do valor.
 - As categorias "Sem parte" com previsto maior que zero vêm num grupo
   próprio, fora do livre das partes.
+
+Aplicação nas Rotas (PLANO-26 a PLANO-30, AD-058):
+
+- Aplicar grava, sob a trava do `PlanoDoMes`, a Rota do mês de cada
+  categoria com previsto maior que zero, com o limite igual ao previsto, e
+  apaga os ajustes do rascunho, que deixam de valer. Daí em diante, a Rota é
+  o previsto: editar a Rota na tela de Rotas muda o plano (PLANO-29).
+- Uma categoria planejada que foi a zero tem a Rota do mês excluída
+  (PLANO-30): no rascunho, a que tem ajuste do mês igual a zero; no
+  aplicado, a que tem a Rota com limite zero. As Rotas das demais
+  categorias ficam como estão (PLANO-27).
+- Aplicar de novo grava os mesmos limites, sem Rota repetida, porque a Rota
+  é única por categoria e mês (PLANO-28).
 """
 import logging
 from decimal import Decimal
 
+from django.db import transaction
 from django.db.models import Q
+from django.utils import timezone
 from django.db.models.functions import Coalesce
 
 from accounts.faturas import mes_seguinte
+from budgets.models import Budget
 from core.texto import normalizar
 from core.valores import dinheiro
 from reports import regras
@@ -184,7 +200,11 @@ def _categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano):
     """As categorias principais ativas com o padrão, os certos, o ajuste, os planejados e o previsto."""
     padroes = dict(PadraoDeGasto.objects.filter(user=usuario).values_list('categoria_id', 'valor'))
     certos_do_mes = certos(usuario, ano, mes)
-    ajustes, planejados = {}, {}
+    ajustes, planejados, rotas = {}, {}, None
+    if plano_do_mes is not None and plano_do_mes.aplicado_em is not None:
+        rotas = dict(
+            Budget.objects.filter(user=usuario, year=ano, month=mes).values_list('category_id', 'amount_limit')
+        )
     if plano_do_mes is not None:
         ajustes = dict(plano_do_mes.ajustes.values_list('categoria_id', 'valor'))
         for gasto in plano_do_mes.planejados.all():
@@ -197,7 +217,10 @@ def _categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano):
         do_mes = planejados.get(categoria.pk, [])
         soma_dos_planejados = sum((g.valor for g in do_mes), ZERO)
         ajuste = ajustes.get(categoria.pk)
-        if ajuste is not None:
+        if rotas is not None:
+            # Aplicado: a Rota é o previsto (AD-058)
+            previsto = rotas.get(categoria.pk, ZERO)
+        elif ajuste is not None:
             previsto = ajuste
         else:
             previsto = max(padrao or ZERO, soma_dos_certos) + soma_dos_planejados
@@ -233,11 +256,16 @@ def montar(usuario, ano, mes):
         'editable': (ano, mes) in meses_planejaveis(),
         'is_current_month': (ano, mes) == regras.mes_atual(),
         'has_plan': bool(gestao and gestao.plano_salvo),
+        'applied': False,
+        'applied_at': None,
     }
     if not corpo['has_plan']:
         return corpo
     partes = plano.partes_do_plano(usuario, gestao)
     plano_do_mes = PlanoDoMes.objects.filter(gestao=gestao, ano=ano, mes=mes).first()
+    if plano_do_mes is not None and plano_do_mes.aplicado_em is not None:
+        corpo['applied'] = True
+        corpo['applied_at'] = plano_do_mes.aplicado_em.isoformat()
     total, origem = total_do_mes(usuario, ano, mes, plano_do_mes, gestao)
     valores = {}
     if total is not None:
@@ -273,3 +301,33 @@ def montar(usuario, ano, mes):
             'categories': [_categoria_em_json(linha) for linha in sem_parte],
         },
     }
+
+
+@transaction.atomic
+def aplicar(usuario, ano, mes):
+    """Grava as Rotas do mês pelo previsto de cada categoria (PLANO-26 a PLANO-30)."""
+    gestao = GestaoDoSalario.objects.get(user=usuario)
+    PlanoDoMes.objects.get_or_create(gestao=gestao, ano=ano, mes=mes)
+    plano_do_mes = PlanoDoMes.objects.select_for_update().get(gestao=gestao, ano=ano, mes=mes)
+    aplicado = plano_do_mes.aplicado_em is not None
+    partes = plano.partes_do_plano(usuario, gestao)
+    linhas = _categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa(usuario, gestao, partes))
+    gravadas = excluidas = 0
+    for linha in linhas:
+        categoria = linha['categoria']
+        if linha['previsto'] > 0:
+            Budget.objects.update_or_create(
+                user=usuario, category=categoria, month=mes, year=ano,
+                defaults={'amount_limit': linha['previsto']},
+            )
+            gravadas += 1
+        elif aplicado or linha['ajuste'] is not None:
+            excluidas += Budget.objects.filter(user=usuario, category=categoria, month=mes, year=ano).delete()[0]
+    plano_do_mes.ajustes.all().delete()
+    plano_do_mes.aplicado_em = timezone.now()
+    plano_do_mes.save(update_fields=['aplicado_em'])
+    # Só ids e quantidades (AD-019)
+    logger.info(
+        'Plano do mês aplicado usuario=%s mes=%s-%s rotas=%s excluidas=%s', usuario.pk, ano, mes, gravadas, excluidas,
+    )
+    return plano_do_mes

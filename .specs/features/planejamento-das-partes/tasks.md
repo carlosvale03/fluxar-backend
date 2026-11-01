@@ -245,8 +245,8 @@ T13 → T18 → T19
 
 **Done when**:
 
-- [ ] Testes: aplicar cria a Rota de Mercado com limite R$ 400 (PLANO-26); Rota manual de categoria sem previsto fica igual (PLANO-27); aplicar duas vezes não cria Rota repetida e deixa os limites iguais (PLANO-28); mudar o limite da Rota para R$ 450 faz `montar` mostrar R$ 450 (PLANO-29); categoria planejada que vai a zero tem a Rota excluída na próxima aplicação (PLANO-30); os ajustes do rascunho são apagados ao aplicar; nova receita de salário depois de aplicar muda o valor das partes sem mudar as Rotas (Edge Cases)
-- [ ] Gate check passes: `docker compose exec -T backend python manage.py test --noinput`
+- [x] Testes: aplicar cria a Rota de Mercado com limite R$ 400 (PLANO-26); Rota manual de categoria sem previsto fica igual (PLANO-27); aplicar duas vezes não cria Rota repetida e deixa os limites iguais (PLANO-28); mudar o limite da Rota para R$ 450 faz `montar` mostrar R$ 450 (PLANO-29); categoria planejada que vai a zero tem a Rota excluída na próxima aplicação (PLANO-30); os ajustes do rascunho são apagados ao aplicar; nova receita de salário depois de aplicar muda o valor das partes sem mudar as Rotas (Edge Cases)
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test --noinput`
 
 **Tests**: integration
 **Gate**: full

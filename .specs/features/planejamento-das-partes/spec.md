@@ -235,11 +235,11 @@ Each requirement gets a unique ID for tracking across design, tasks, and validat
 | PLANO-23 | P1: Plano do mês | T6 | Implementing |
 | PLANO-24 | P1: Plano do mês | - | Pending |
 | PLANO-25 | P1: Plano do mês | T5 | Implementing |
-| PLANO-26 | P1: O plano vira as Rotas | - | Pending |
-| PLANO-27 | P1: O plano vira as Rotas | - | Pending |
-| PLANO-28 | P1: O plano vira as Rotas | - | Pending |
-| PLANO-29 | P1: O plano vira as Rotas | - | Pending |
-| PLANO-30 | P1: O plano vira as Rotas | - | Pending |
+| PLANO-26 | P1: O plano vira as Rotas | T7 | Implementing |
+| PLANO-27 | P1: O plano vira as Rotas | T7 | Implementing |
+| PLANO-28 | P1: O plano vira as Rotas | T7 | Implementing |
+| PLANO-29 | P1: O plano vira as Rotas | T7 | Implementing |
+| PLANO-30 | P1: O plano vira as Rotas | T7 | Implementing |
 | PLANO-31 | P1: O plano vira as Rotas | - | Pending |
 | PLANO-32 | P2: Previsto e realizado no mês | - | Pending |
 | PLANO-33 | P2: Previsto e realizado no mês | - | Pending |
