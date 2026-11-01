@@ -70,8 +70,8 @@ graph TD
 
 | System | Integration Method |
 | ------ | ------------------ |
-| Transações | `EntradaDoMes.transacao` é `OneToOneField(Transaction, CASCADE)`; nenhuma mudança no app `transactions` além do `created_at` da categoria |
-| Categorias | `Category` ganha `created_at` (nulo nas existentes) para a marca "Nova" (PMES-23) |
+| Transações | `EntradaDoMes.transacao` é `OneToOneField(Transaction, CASCADE)`; nenhuma mudança no app `transactions` |
+| Categorias | `Category.created_at`, que já existe, serve à marca "Nova" (PMES-23) |
 | Mapa de categorias (AD-059) | `CategoriaNaParte` ganha `gravada_em`; sem linha = "A distribuir"; linha com `parte` nula = "Fora dos potes" |
 | Referências da Partilha (`GET /salary/references/`) | Ganha `month_salary` com o total do mês atual quando as entradas estão confirmadas (PMES-50) |
 | Travas (AD-017) | Rotas novas com `RecursoLiberado('gestao_do_salario')` e `RecursoLiberado('orcamentos')` |
@@ -122,18 +122,22 @@ graph TD
   - `incomes_confirmed` e `salary_average` (PMES-13);
   - `expected_ignored`: `true` quando há valor esperado e o mês tem entradas (PMES-12);
   - `to_distribute`: as categorias sem linha, com `suggested_part` (`{id, name}` ou nulo) e `is_new` (PMES-16, PMES-17, PMES-23);
-  - `pattern_suggestion` em cada categoria, com o valor sugerido ou nulo (PMES-35);
+  - em cada categoria, `average` (a média do mês, PMES-35), `average_months` (`[{year, month, spent}]` dos 3 meses), `forecast_origin` (`media`, `certos`, `ajuste`, `sem_media`, PMES-53) e `last_month` (`{year, month, amount}` com o limite da Rota do mês anterior quando ela existe e é diferente do previsto, senão nulo, PMES-38); o campo `pattern` sai;
   - `apply_preview: {create, update}`: Rotas a criar e a atualizar (PMES-48);
   - `first_time` (PMES-40).
 - **"Fora dos potes":** `unassigned` passa a trazer só as categorias com linha e `parte` nula; `without_forecast` continua para as sem previsto.
 - **`is_new`:** a categoria tem `created_at` posterior ao primeiro `gravada_em` do mapa da gestão.
 - **`first_time`:** a gestão não tem `assistente_concluido_em`, nenhum mês tem entradas confirmadas e não há linha no mapa.
 - `concluir_assistente(usuario)` marca `GestaoDoSalario.assistente_concluido_em`, chamado em "Fazer depois" e na conclusão (PMES-44, PMES-45).
+- **Previsto (PMES-36, PMES-37):** em `_categorias_do_mes`, o padrão salvo dá lugar a `padroes.medias(usuario, ano, mes)`; o resto da regra (ajuste do mês, certos, planejados, Rota no aplicado) fica igual. Usar o valor do mês passado é o `ajustar` que já existe, com o valor do `last_month` (PMES-39).
 - `aplicar` não muda: as categorias "A distribuir" com previsto também viram Rota, porque a Rota é por categoria, não por pote.
 
-### `salario/padroes.py` (mudança)
+### `salario/padroes.py` (reescrito, só leitura)
 
-- `usar_todas(usuario) -> int` grava o padrão de cada sugestão ativa com o valor sugerido (PMES-38).
+- `janela(ano, mes) -> list[(ano, mes)]`: os 3 últimos meses completos antes do mês planejado e já encerrados no calendário de Brasília; para o mês seguinte ao atual, a mesma janela do atual.
+- `medias(usuario, ano, mes) -> dict[categoria_id, {average, months, spent_months}]`: a média do mês por categoria principal, com subcategorias somadas e mês sem gasto contando zero, arredondada para cima no real inteiro; zero quando a categoria teve gasto em menos de 2 meses (com menos de 3 meses de histórico, em menos que todos) (PMES-35).
+- `consulta(usuario, ano, mes) -> list[dict]`: o corpo do painel "Padrões de gasto": categoria, média, os 3 meses com o gasto e o pote (PMES-54).
+- Saem `salvar`, `excluir`, `recusar`, `sugestoes` e `padroes_em_json`, e os modelos `PadraoDeGasto` e `SugestaoRecusada`, com a migração que apaga as tabelas (PMES-55, AD-063).
 
 ### `salario/referencias.py` (mudança)
 
@@ -146,13 +150,15 @@ graph TD
 | `GET /salary/month-plan/incomes/?year=&month=` | - | `{window: {start, end}, incomes: [{id, date, description, account, category, amount, status, selected, suggested, used_in}]}` | PMES-01, PMES-04 a PMES-06 |
 | `PUT /salary/month-plan/incomes/` | `{year, month, transactions: [id]}` | o plano do mês | PMES-03, PMES-04, Edge Cases |
 | `POST /salary/category-parts/accept-suggestions/` | - | `{accepted: n}` | PMES-18 |
-| `POST /salary/spending-patterns/accept-all/` | - | a lista de padrões | PMES-38 |
+| `GET /salary/spending-patterns/?year=&month=` (muda) | - | `{months: [{year, month}], categories: [{category, category_name, part, average, months: [{year, month, spent}]}]}` | PMES-54 |
 | `POST /salary/month-plan/wizard/` | - | `{first_time: false}` | PMES-44, PMES-45 |
 
 - Todas com `[IsAuthenticated, RecursoLiberado('gestao_do_salario'), RecursoLiberado('orcamentos')]`.
 - As escritas fora do mês atual e do seguinte respondem 400 com "Só o mês atual e o seguinte podem ser planejados." (PMES-14).
 - O `PUT` de entradas usa `OwnedPrimaryKeyRelatedField(many=True)` sobre `Transaction`: id de outro usuário responde 400 como inexistente (AD-010).
 - `PUT /salary/category-parts/` continua; `part` nulo agora significa "Fora dos potes".
+- Saem `PUT` e `DELETE /salary/spending-patterns/<category_id>/` e `POST /salary/spending-patterns/<category_id>/dismiss/`, que passam a responder 404 (PMES-55).
+- O serializer das entradas aceita só `INCOME` do próprio usuário, sem ajuste de saldo; `entradas.confirmar` confere a janela e o uso em outro mês, mas não o tipo.
 
 ### Frontend: seção "Plano do mês" reescrita
 
@@ -164,17 +170,20 @@ graph TD
 | `EntradasDoMes.tsx` (novo) | `Sheet` com a lista de entradas em `Checkbox`, soma ao vivo, "Conta em {mês}" desabilitado e "Confirmar entradas"; só leitura em mês passado | PMES-01 a PMES-04, PMES-14 |
 | `EscolhaDoPote.tsx` (novo) | `Popover` com os potes na ordem e "Fora dos potes", o atual marcado, navegável por teclado (`role="listbox"`), toast "Salvo para os próximos meses." | PMES-19, PMES-20, PMES-24 |
 | `ADistribuir.tsx` (novo) | Grupo do topo: "A distribuir (N)", "Sugerido: {pote}" com "Aceitar", "Sem sugestão", "Nova", "Aceitar sugestões", recolhidas as sem previsto | PMES-16 a PMES-18, PMES-23 |
-| `CategoriaDoPlano.tsx` (reescrito) | Linha compacta: nome (abre certos e planejados), previsto editável, "Sugestão R$ X" com "Usar", realizado e desvio só com gasto, "Mudar de pote" | PMES-27 a PMES-29, PMES-33, PMES-35, PMES-36 |
-| `PoteDoMes.tsx` (substitui `ParteDoMes.tsx`) | Linha-resumo (nome, valor, previsto, livre ou "Passa R$ X"), barra e realizado só com gasto, abre e fecha, vem aberto com excesso, "Nenhuma categoria neste pote." e "Adicionar categorias" | PMES-21, PMES-25, PMES-26, PMES-30, PMES-31, PMES-34 |
+| `CategoriaDoPlano.tsx` (reescrito) | Linha com o quadrado da categoria (ícone e cor), nome em 15px, origem do previsto embaixo, "Usar R$ X de {mês}", previsto editável, realizado e desvio só com gasto, "Mudar de pote"; o nome abre certos e planejados | PMES-27 a PMES-29, PMES-33, PMES-38, PMES-39, PMES-53, PMES-59 |
+| `PoteDoMes.tsx` (substitui `ParteDoMes.tsx`) | Cartão com o pote (medição, nível com onda na cor do pote, alerta acima de 100%), nome, regra, barra do previsto, valor, livre ou "Passa R$ X"; realizado só com gasto; abre e fecha; vem aberto com excesso; "Nenhuma categoria neste pote." e "Adicionar categorias" | PMES-21, PMES-25, PMES-26, PMES-30, PMES-31, PMES-34, PMES-60 |
 | `ForaDosPotes.tsx` (novo, sai do `ParteDoMes`) | Grupo recolhido com total e categorias com previsto | PMES-32 |
-| `PendenciasDoMes.tsx` (novo) | Lista do que falta com atalhos, "Pronto para aplicar", prévia "Vai criar N Rotas e atualizar M" e o estado aplicado | PMES-37, PMES-46 a PMES-49 |
+| `EtapasDoMes.tsx` (novo) | As etapas Entradas, Potes e Aplicar no topo, com o estado de cada uma, e o que falta em cada uma levando ao lugar dela | PMES-46, PMES-56 |
+| `FluxoDoSalario.tsx` (novo) | Fluxo em SVG das entradas para os potes, desenhado da esquerda para a direita, com rótulo para leitor de tela; abaixo de 768px, a `BarraDaDivisao` | PMES-57, PMES-58 |
+| `BarraDeAcaoDoMes.tsx` (novo) | Barra fixa no rodapé da seção: previsto, livre, potes que passam, "Pronto para aplicar", prévia "Vai criar N Rotas e atualizar M", "Aplicar nas Rotas" e o selo do aplicado | PMES-47 a PMES-49, PMES-61 |
 | `AssistenteDoPlano.tsx` (novo) | 3 passos dentro da seção, "Passo N de 3", "Fazer depois", mensagem final | PMES-40 a PMES-45 |
-| `PlanoDoMes.tsx` (reescrito) | Container: mês, `TotalDoMes`, `PendenciasDoMes`, `ADistribuir`, potes, `ForaDosPotes`; abre o assistente com `first_time` | PMES-25, PMES-40 |
-| `PadroesDeGasto.tsx` (mudança) | Mostra o pote de cada categoria | PMES-39 |
+| `PlanoDoMes.tsx` (reescrito) | Container: mês, `EtapasDoMes`, `TotalDoMes` com o `FluxoDoSalario`, `ADistribuir`, potes, `ForaDosPotes` e `BarraDeAcaoDoMes`; entrada em sequência; abre o assistente com `first_time` | PMES-25, PMES-40, PMES-62 |
+| `PadroesDeGasto.tsx` (reescrito) | Painel só de consulta: média de cada categoria, os 3 meses e o pote | PMES-54 |
 | `GestaoDoSalario.tsx`, `ResumoDoPlano.tsx`, `EditorDoPlano.tsx` (mudança) | Base da prévia pelo `month_salary`; "pote" nos textos | PMES-50 a PMES-52 |
 
-- **Services**: `src/services/salario.ts` ganha `getEntradasDoMes`, `confirmarEntradas`, `aceitarSugestoesDePote`, `usarTodosOsPadroes` e `concluirAssistente`; os tipos ficam em `src/types/salario.ts`.
+- **Services**: `src/services/salario.ts` ganha `getEntradasDoMes`, `confirmarEntradas`, `aceitarSugestoesDePote` e `concluirAssistente`; saem as chamadas de gravar, excluir e recusar padrão; os tipos ficam em `src/types/salario.ts`.
 - **Excesso do pote (PMES-34)**: aviso com fundo tingido de alerta e ícone na linha-resumo, sem o `Alert` com listra lateral.
+- **Visual e movimento**: seguem a seção 7.1 do `DESIGN.md` do frontend (esboço aprovado em 01/11/2026): tokens `motion-enter`, `motion-draw`, `motion-fill` e `motion-done`, transição de layout do `framer-motion` (já instalado) quando uma categoria muda de pote, e tudo desligado com `prefers-reduced-motion` (PMES-62). O quadrado de categoria lê `icon` e `color` da categoria, que o corpo do plano passa a trazer (`category_icon`, `category_color`).
 
 ---
 
@@ -194,10 +203,10 @@ class EntradaDoMes(models.Model):
 PlanoDoMes.entradas_confirmadas_em = DateTime(null=True)       # sugeridas -> confirmadas
 GestaoDoSalario.assistente_concluido_em = DateTime(null=True)  # PMES-40, PMES-44
 CategoriaNaParte.gravada_em = DateTime(auto_now=True)          # marca "Nova" (PMES-23)
-Category.created_at = DateTime(null=True)                      # nulo nas existentes; preenchido ao criar
+# Category.created_at já existe (transactions 0001); a T2 foi dispensada
 ```
 
-- **Migração do `Category.created_at`:** a coluna entra nula e depois ganha `default=timezone.now`, então as categorias existentes ficam nulas e nunca aparecem como "Nova".
+- **Categorias antigas:** a migração dá às linhas existentes do mapa a data dela no `gravada_em`, então nenhuma categoria antiga aparece como "Nova".
 - **Migração do `CategoriaNaParte.gravada_em`:** as linhas existentes recebem a data da migração.
 
 **Total do mês:**
@@ -247,5 +256,6 @@ Category.created_at = DateTime(null=True)                      # nulo nas existe
 | Sugestão de entradas | Calculada na leitura, nunca gravada | Sem estado a limpar quando as receitas mudam; vira escolha só ao confirmar |
 | "A distribuir" vs "Fora dos potes" | Ausência de linha vs linha com `parte` nula | O modelo atual já distingue os dois; nenhuma coluna nova (AD-061) |
 | "Primeira vez" | Campo `assistente_concluido_em` na gestão, mais a ausência de entradas e de mapa | "Fazer depois" não pode reabrir o assistente a cada visita |
-| Marca "Nova" | `Category.created_at` posterior ao primeiro `gravada_em` do mapa | Sem histórico de categorias vistas; as categorias antigas ficam nulas e não aparecem como novas |
+| Marca "Nova" | `Category.created_at` posterior ao primeiro `gravada_em` do mapa | Sem histórico de categorias vistas; o `gravada_em` das linhas antigas é a data da migração |
+| Previsto | Média recalculada a cada mês, sem padrão salvo (AD-063) | Decisão do usuário; o valor fixo envelhecia de um mês para o outro |
 | Escolha do pote | `Popover` com lista de opções, não `Select` | O `Select` parecia filtro (avaliação); o popover abre a partir do nome da categoria e mostra todos os potes de uma vez |

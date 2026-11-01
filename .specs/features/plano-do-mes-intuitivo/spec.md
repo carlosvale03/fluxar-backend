@@ -30,7 +30,7 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | Arrastar e soltar categorias entre potes | Decisão do usuário: clicar na categoria e depois no pote funciona no celular e no teclado |
 | Detectar sozinho, por aprendizado, quais entradas são salário | As sugestões usam regras simples (categoria de salário e mês anterior); a escolha final é do usuário |
 | Mudar a divisão por recebimento (transferências, desfazer, saídas descontadas) | Continua como na spec `gestao-do-salario` (AD-053, AD-056, AD-057) |
-| Mudar as regras do previsto, dos certos, dos padrões e da aplicação nas Rotas | Continuam como na spec `planejamento-das-partes` (PLANO-07 a PLANO-13, PLANO-19 a PLANO-21, PLANO-26 a PLANO-30, AD-058) |
+| Mudar as regras dos certos e da aplicação nas Rotas | Continuam como na spec `planejamento-das-partes` (PLANO-20, PLANO-21, PLANO-26 a PLANO-30, AD-058); o previsto e os padrões mudam aqui (PMES-35 a PMES-39, PMES-53 a PMES-55) |
 | Renomear "parte" para "pote" fora da Partilha | Os termos da navegação são decisão do `PRODUCT.md` |
 | Notificação de que o salário caiu | Não existe notificação no app |
 | Mais de um plano por usuário | Mantido o plano único da gestão do salário |
@@ -56,6 +56,11 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | Primeira vez | É a primeira vez enquanto o usuário não confirmou entradas em nenhum mês e não tem nenhuma categoria distribuída | O assistente não deve voltar para quem já configurou | sim |
 | Mês passado | Continua só para leitura (PLANO-25), mostrando as entradas escolhidas sem permitir mudar | Mantém a regra do planejamento | sim |
 | Seleção mudada depois de aplicar | Muda o total e o valor dos potes, sem mudar os previstos nem as Rotas | Mesma regra da receita nova depois de aplicar (spec `planejamento-das-partes`, Edge Cases) | sim |
+
+| Previsto de cada categoria | Calculado de novo a cada mês: o maior valor entre a média do mês (média dos 3 últimos meses completos anteriores ao mês planejado) e os certos do mês, mais os gastos planejados. O ajuste vale só para o mês em que foi feito. Não existe mais valor fixo de padrão salvo por categoria | Decisão do usuário: o valor muda de um mês para o outro e não pode ficar fixo a partir do momento em que ele define | sim |
+| Padrões salvos e recusas que já existem | Deixam de ser usados e saem do banco; o painel "Padrões de gasto" passa a só mostrar as médias | Decisão do usuário: "Só média automática" | sim |
+| Botão do mês passado | "Usar R$ X de {mês}" traz o limite da Rota da categoria no mês anterior e grava como ajuste só do mês planejado; aparece só quando houve Rota no mês anterior e o valor é diferente do previsto | Decisão do usuário: o valor do mês passado é o previsto que ele usou, não o gasto real | sim |
+| Visual da tela | Segue a seção 7.1 do `DESIGN.md` do frontend (esboço aprovado em 01/11/2026): etapas no topo, fluxo do salário, faixa "A distribuir", potes com nível, quadrado de categoria e barra de ação fixa | Aprovado pelo usuário a partir das referências pesquisadas | sim |
 
 **Open questions:** none - all resolved or logged above (required before the spec is confirmed).
 
@@ -136,21 +141,44 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 
 ---
 
-### P1: Previsto com as sugestões no lugar ⭐ MVP
+### P1: Previsto recalculado todo mês ⭐ MVP
 
-**User Story**: Como usuário, quero aceitar os padrões sugeridos direto no plano, de uma vez, sem ir a um painel separado.
+**User Story**: Como usuário, quero que o previsto de cada categoria venha calculado pelos meus últimos meses, já pronto para aplicar, e que eu possa trocá-lo só naquele mês, para não ter um valor fixo que envelhece.
 
-**Why P1**: Aceitar sugestão por sugestão num painel sem os potes foi apontado como tedioso.
+**Why P1**: O valor de referência muda de um mês para o outro; um padrão gravado uma vez ficava errado nos meses seguintes.
 
 **Acceptance Criteria**:
 
-1. **PMES-35** WHERE uma categoria tem padrão sugerido (PLANO-07) e não tem padrão salvo the interface SHALL mostrar na linha dela "Sugestão R$ X" com o botão "Usar".
-2. **PMES-36** WHEN o usuário clica em "Usar" THEN o sistema SHALL gravar o padrão da categoria com o valor sugerido (PLANO-09).
-3. **PMES-37** WHILE há padrões sugeridos sem resposta, the interface SHALL mostrar no topo do plano o botão "Usar {quantidade} sugestões de padrão".
-4. **PMES-38** WHEN o usuário clica em "Usar {quantidade} sugestões de padrão" THEN o sistema SHALL gravar o padrão de todas as categorias com sugestão e a interface SHALL atualizar o previsto delas.
-5. **PMES-39** The interface SHALL mostrar o pote de cada categoria no painel "Padrões de gasto".
+1. **PMES-35** The system SHALL calcular a média do mês de cada categoria principal de despesa como a média mensal dos gastos dela e das subcategorias nos 3 últimos meses completos anteriores ao mês planejado e já encerrados, pela `report_date`, com mês sem gasto contando zero, arredondada para cima no real inteiro, quando a categoria teve gasto em pelo menos 2 desses meses (com menos de 3 meses de histórico, em todos), e zero nos outros casos.
+2. **PMES-36** The system SHALL calcular o previsto de cada categoria no rascunho como o ajuste do mês, quando existe, ou senão o maior valor entre a média do mês e a soma dos certos, mais os gastos planejados.
+3. **PMES-37** WHEN o usuário abre um mês que ainda não foi planejado THEN o sistema SHALL calcular o previsto de cada categoria pelo PMES-36, sem usar ajuste nem valor de outro mês.
+4. **PMES-38** WHERE a categoria teve Rota no mês anterior ao planejado com limite diferente do previsto atual the interface SHALL mostrar na linha dela o botão "Usar R$ X de {mês anterior}", com X igual ao limite daquela Rota.
+5. **PMES-39** WHEN o usuário clica em "Usar R$ X de {mês anterior}" THEN o sistema SHALL gravar X como ajuste do previsto da categoria só no mês planejado (PLANO-24).
+6. **PMES-53** The interface SHALL mostrar abaixo do nome de cada categoria a origem do previsto: "Média de {mês} a {mês}", "Certos do mês", "Ajustado neste mês" ou "Sem média: gasto em menos de 2 dos 3 meses".
+7. **PMES-54** The interface SHALL mostrar o painel "Padrões de gasto" só para consulta, com a média de cada categoria, o gasto de cada um dos 3 meses que a formam e o pote dela, sem campo para gravar valor.
+8. **PMES-55** The system SHALL deixar de gravar e de usar padrões de valor fixo e recusas de sugestão (PLANO-07 a PLANO-12), e as rotas de escrita de padrão SHALL responder 404.
 
-**Independent Test**: Com sugestões para Beleza (R$ 10) e Lazer (R$ 78), o topo mostra "Usar 2 sugestões de padrão"; clicar grava os dois padrões e o previsto de Lazer passa a ser pelo menos R$ 78.
+**Independent Test**: Com gastos de R$ 300, R$ 0 e R$ 401 em Mercado em agosto, setembro e outubro, o previsto de novembro de Mercado é R$ 234. Com a Rota de Mercado em outubro em R$ 250, a linha mostra "Usar R$ 250,00 de outubro"; clicar grava R$ 250 só em novembro. Dezembro volta a usar a média de setembro a novembro.
+
+---
+
+### P1: Tela que se lê de relance ⭐ MVP
+
+**User Story**: Como usuário, quero bater o olho na tela e saber quanto entrou, para onde vai, o que falta decidir e o que fazer agora.
+
+**Why P1**: A tela é a entrega central do produto (D-18) e foi avaliada como confusa, genérica e sem cor.
+
+**Acceptance Criteria**:
+
+1. **PMES-56** The interface SHALL mostrar no topo do plano as etapas "Entradas", "Potes" e "Aplicar", cada uma marcada como concluída, a da vez ou pendente.
+2. **PMES-57** WHILE o mês tem total, the interface SHALL mostrar o fluxo do salário: as entradas que formam o total, à esquerda, ligadas por faixas de largura proporcional ao valor a cada pote, à direita, com o nome e o valor do pote, e um rótulo para leitor de tela com cada entrada e cada pote em reais.
+3. **PMES-58** WHERE a tela tem menos de 768px de largura the interface SHALL trocar o fluxo do salário pela barra de 100% da divisão, com os mesmos potes e valores.
+4. **PMES-59** The interface SHALL mostrar cada categoria com o ícone dela num quadrado tingido com a cor da categoria, o nome em 15px e peso 600, e uma linha de pelo menos 56px separada da seguinte; sem cor ou ícone cadastrados, com a cor neutra e a inicial do nome.
+5. **PMES-60** The interface SHALL mostrar em cada pote, na cor dele no "Seu plano", o nível do previsto sobre o valor do pote, limitado a 100%, e SHALL trocar a cor do nível pela de alerta quando o previsto passa do valor.
+6. **PMES-61** The interface SHALL fixar no rodapé da seção, enquanto ela está na tela, a barra com o previsto total, o livre total, a quantidade de potes que passam do valor e o botão "Aplicar nas Rotas" ou o selo do plano aplicado.
+7. **PMES-62** WHILE o sistema operacional pede movimento reduzido, the interface SHALL mostrar o plano sem animações, já com os valores finais.
+
+**Independent Test**: No plano de novembro com R$ 4.437,00, o topo mostra "Entradas" concluída; o fluxo liga Bolsa IC e Vale aos seis potes, com o rótulo de leitor de tela listando os valores; Diversão mostra o nível em cor de alerta; a barra do rodapé mostra o previsto, o livre e "1 pote passa do valor". Com largura de 375px, o fluxo vira a barra de 100%.
 
 ---
 
@@ -165,7 +193,7 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 1. **PMES-40** WHEN o usuário abre o Plano do mês pela primeira vez THEN a interface SHALL abrir o assistente na seção, com os passos "Entradas", "Categorias nos potes" e "Previstos", e o indicador "Passo N de 3".
 2. **PMES-41** WHILE o assistente está no passo "Entradas", the interface SHALL mostrar a escolha de entradas do mês atual (PMES-01 a PMES-07) e só avançar depois de confirmar as entradas ou informar o valor esperado.
 3. **PMES-42** WHILE o assistente está no passo "Categorias nos potes", the interface SHALL mostrar as categorias "A distribuir" com "Aceitar sugestões" e a lista de potes (PMES-16 a PMES-20).
-4. **PMES-43** WHILE o assistente está no passo "Previstos", the interface SHALL mostrar as categorias distribuídas com o previsto e as sugestões de padrão (PMES-35 a PMES-38).
+4. **PMES-43** WHILE o assistente está no passo "Previstos", the interface SHALL mostrar as categorias distribuídas com o previsto calculado e a origem dele (PMES-36, PMES-53).
 5. **PMES-44** WHEN o usuário clica em "Fazer depois" em qualquer passo THEN a interface SHALL fechar o assistente, manter o que já foi gravado e mostrar o plano.
 6. **PMES-45** WHEN o usuário conclui o passo "Previstos" THEN a interface SHALL mostrar o plano do mês com "Configuração salva. Nos próximos meses é só conferir e aplicar."
 
@@ -181,7 +209,7 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 
 **Acceptance Criteria**:
 
-1. **PMES-46** The interface SHALL mostrar no topo do plano a lista do que falta, cada item levando ao lugar dele: "Confirme as entradas", "{N} categorias a distribuir", "{N} sugestões de padrão" e "{pote} passa R$ X".
+1. **PMES-46** The interface SHALL mostrar no topo do plano a lista do que falta, cada item levando ao lugar dele: "Confirme as entradas", "{N} categorias a distribuir" e "{pote} passa R$ X".
 2. **PMES-47** WHILE não falta nada da lista e o plano não foi aplicado, the interface SHALL mostrar "Pronto para aplicar" com o botão "Aplicar nas Rotas" como a única ação em destaque da seção.
 3. **PMES-48** WHEN o usuário clica em "Aplicar nas Rotas" THEN a interface SHALL mostrar antes a prévia "Vai criar {N} Rotas e atualizar {M}" com "Confirmar" e "Cancelar".
 4. **PMES-49** WHILE o plano do mês está aplicado, the interface SHALL mostrar "Aplicado nas Rotas em {data}. As mudanças vão direto para as Rotas." no lugar do botão de aplicar.
@@ -273,11 +301,11 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-32 | P1: Potes numa coluna, sem ruído | T5 | Implementing |
 | PMES-33 | P1: Potes numa coluna, sem ruído | - | Pending |
 | PMES-34 | P1: Potes numa coluna, sem ruído | - | Pending |
-| PMES-35 | P1: Previsto com as sugestões no lugar | - | Pending |
-| PMES-36 | P1: Previsto com as sugestões no lugar | - | Pending |
-| PMES-37 | P1: Previsto com as sugestões no lugar | - | Pending |
-| PMES-38 | P1: Previsto com as sugestões no lugar | - | Pending |
-| PMES-39 | P1: Previsto com as sugestões no lugar | - | Pending |
+| PMES-35 | P1: Previsto recalculado todo mês | - | Pending |
+| PMES-36 | P1: Previsto recalculado todo mês | - | Pending |
+| PMES-37 | P1: Previsto recalculado todo mês | - | Pending |
+| PMES-38 | P1: Previsto recalculado todo mês | - | Pending |
+| PMES-39 | P1: Previsto recalculado todo mês | - | Pending |
 | PMES-40 | P1: Assistente da primeira vez | - | Pending |
 | PMES-41 | P1: Assistente da primeira vez | - | Pending |
 | PMES-42 | P1: Assistente da primeira vez | - | Pending |
@@ -291,8 +319,18 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-50 | P2: Um valor de salário na Partilha | T8 | Implementing |
 | PMES-51 | P2: Um valor de salário na Partilha | T8 | Implementing |
 | PMES-52 | P2: Um valor de salário na Partilha | - | Pending |
+| PMES-53 | P1: Previsto recalculado todo mês | - | Pending |
+| PMES-54 | P1: Previsto recalculado todo mês | - | Pending |
+| PMES-55 | P1: Previsto recalculado todo mês | - | Pending |
+| PMES-56 | P1: Tela que se lê de relance | - | Pending |
+| PMES-57 | P1: Tela que se lê de relance | - | Pending |
+| PMES-58 | P1: Tela que se lê de relance | - | Pending |
+| PMES-59 | P1: Tela que se lê de relance | - | Pending |
+| PMES-60 | P1: Tela que se lê de relance | - | Pending |
+| PMES-61 | P1: Tela que se lê de relance | - | Pending |
+| PMES-62 | P1: Tela que se lê de relance | - | Pending |
 
-**Coverage:** 52 total, 21 mapped to tasks, 31 unmapped ⚠️
+**Coverage:** 62 total, 21 mapped to tasks, 41 unmapped ⚠️
 
 ---
 

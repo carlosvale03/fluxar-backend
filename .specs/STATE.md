@@ -498,6 +498,14 @@
 - **Date**: 2026-11-01
 - **Status**: active
 
+### AD-063
+- **Decision**: O previsto de cada categoria no plano do mês é recalculado a cada mês: o ajuste do mês, quando existe, ou o maior valor entre a média dos 3 últimos meses completos anteriores ao mês planejado e os certos do mês, mais os gastos planejados. Não existe padrão de valor fixo salvo por categoria; `PadraoDeGasto`, `SugestaoRecusada` e as rotas de escrita deles saem. O botão "Usar R$ X de {mês}" grava como ajuste do mês o limite da Rota do mês anterior. Substitui PLANO-07 a PLANO-12 e a parte do PLANO-19 que usava o padrão.
+- **Reason**: decisão do usuário; um valor gravado uma vez ficava velho nos meses seguintes.
+- **Trade-off**: quem tem um gasto fixo que não está lançado como recorrência repete o ajuste ou usa o botão do mês passado.
+- **Scope**: plano-do-mes-intuitivo, planejamento-das-partes.
+- **Date**: 2026-11-01
+- **Status**: active
+
 ## Handoff
 
 - **Feature**: `planejamento-das-partes` concluída, nos dois repositórios

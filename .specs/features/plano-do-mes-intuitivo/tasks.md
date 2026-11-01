@@ -57,11 +57,11 @@ T1 → T3 → T4
 T2
 ```
 
-### Phase 2: Mapa, padrões e referências
+### Phase 2: Mapa, previsto e referências
 
 ```
 T5 → T6
-T7
+T7 → T6
 T8
 ```
 
@@ -88,6 +88,8 @@ T14 → T16
 T17 → T20
 T18 → T20
 T19 → T20
+T25 → T20
+T26 → T20
 ```
 
 ### Phase 6: Assistente e Partilha
@@ -260,16 +262,15 @@ T23 → T24
 
 ### T6: Completar o corpo do plano para a nova tela
 
-**What**: `montar` ganha:
-- `pattern_suggestion` por categoria;
-- `apply_preview` com `create` e `update`;
-- `first_time`.
-
-Cria também `concluir_assistente`.
+**What**: Em `planejamento.py`:
+- o previsto do rascunho passa a usar `padroes.medias` no lugar do padrão salvo;
+- cada categoria ganha `average`, `average_months`, `forecast_origin`, `last_month`, `category_icon` e `category_color`, e perde `pattern`;
+- o corpo ganha `apply_preview` e `first_time`;
+- `concluir_assistente`.
 **Where**: `salario/planejamento.py`
-**Depends on**: T5
-**Reuses**: `padroes.sugestoes`, `budgets.Budget`
-**Requirement**: PMES-35, PMES-40, PMES-44, PMES-48
+**Depends on**: T5, T7
+**Reuses**: `padroes.medias`, `ajustar`, `budgets.Budget`
+**Requirement**: PMES-36, PMES-37, PMES-38, PMES-39, PMES-40, PMES-44, PMES-48, PMES-53
 
 **Tools**:
 
@@ -279,24 +280,30 @@ Cria também `concluir_assistente`.
 **Done when**:
 
 - [ ] Testes:
-  - `pattern_suggestion` traz o valor sugerido só para categoria sem padrão salvo;
+  - com gastos de R$ 300, R$ 0 e R$ 401 em agosto, setembro e outubro, o previsto de novembro é R$ 234 e `forecast_origin` é `media`;
+  - certos maiores que a média dão `certos`; ajuste do mês dá `ajuste`; gasto em 1 dos 3 meses dá `sem_media` e previsto zero;
+  - dezembro recalcula pela janela dele, sem herdar o ajuste de novembro;
+  - `last_month` traz o limite da Rota de outubro quando ela existe e é diferente do previsto, e vem nulo sem Rota ou com o mesmo valor;
+  - `ajustar` com o valor do `last_month` grava só no mês planejado;
   - `apply_preview` conta 2 a criar e 1 a atualizar num cenário com uma Rota existente;
-  - `first_time` é verdadeiro sem assistente concluído, sem entradas confirmadas e sem mapa, e falso depois de qualquer um dos três.
+  - `first_time` é verdadeiro sem assistente concluído, sem entradas confirmadas e sem mapa, e falso depois de qualquer um dos três;
+  - `category_icon` e `category_color` vêm da categoria.
+- [ ] Testes antigos que liam `pattern` ou o padrão salvo passam a cobrir a média, com o motivo no commit (AD-063); nenhum outro teste é removido
 - [ ] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
 
 **Tests**: integration
 **Gate**: quick
-**Commit**: `feat: informa sugestões, prévia da aplicação e primeira vez no plano do mês`
+**Commit**: `feat: recalcula o previsto pela média do mês e oferece o valor do mês passado`
 
 ---
 
-### T7: Usar todas as sugestões de padrão
+### T7: Trocar os padrões salvos pela média do mês
 
-**What**: `padroes.usar_todas(usuario)` grava o padrão de cada sugestão ativa com o valor sugerido.
+**What**: Reescrever `salario/padroes.py` só de leitura (`janela`, `medias`, `consulta`) e tirar `PadraoDeGasto` e `SugestaoRecusada` do `salario/models.py`, com a migração que apaga as tabelas e a saída deles do `MODELOS_DO_USUARIO`.
 **Where**: `salario/padroes.py`
 **Depends on**: None
-**Reuses**: `sugestoes`, `salvar`
-**Requirement**: PMES-38
+**Reuses**: `regras.despesas`, `referencias.meses_do_historico`, `regras.mes_atual`
+**Requirement**: PMES-35, PMES-54, PMES-55
 
 **Tools**:
 
@@ -306,14 +313,19 @@ Cria também `concluir_assistente`.
 **Done when**:
 
 - [ ] Testes:
-  - com sugestões para Beleza (R$ 10) e Lazer (R$ 78), os dois padrões são gravados e a função devolve 2;
-  - uma sugestão recusada não é gravada;
-  - rodar de novo devolve 0.
+  - a janela de novembro e de dezembro planejados em novembro é agosto a outubro;
+  - média com subcategorias somadas, mês sem gasto contando zero, arredondada para cima no real inteiro;
+  - gasto em 2 dos 3 meses dá média, em 1 dá zero;
+  - com menos de 3 meses de histórico, exige gasto em todos;
+  - `consulta` traz a média, os 3 meses com o gasto e o pote;
+  - as tabelas antigas não existem depois da migração.
+- [ ] `test_padroes.py` passa a cobrir a média; os testes de gravar, recusar e sugerir padrão saem junto com o código, com o motivo no commit (AD-063, PMES-55)
+- [ ] `makemigrations --check` limpo
 - [ ] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
 
 **Tests**: integration
 **Gate**: quick
-**Commit**: `feat: usa todas as sugestões de padrão de uma vez`
+**Commit**: `refactor: troca os padrões salvos pela média recalculada a cada mês`
 
 ---
 
@@ -376,13 +388,17 @@ Cria também `concluir_assistente`.
 
 ---
 
-### T10: Criar as rotas de aceitar sugestões e concluir o assistente
+### T10: Ajustar as rotas de padrões, sugestões e assistente
 
-**What**: `POST /salary/category-parts/accept-suggestions/`, `POST /salary/spending-patterns/accept-all/` e `POST /salary/month-plan/wizard/`.
+**What**: Mudanças nas rotas:
+- criar `POST /salary/category-parts/accept-suggestions/` e `POST /salary/month-plan/wizard/`;
+- `GET /salary/spending-patterns/` passa a devolver a consulta das médias, com `year` e `month`;
+- tirar as rotas de gravar, excluir e recusar padrão;
+- corrigir as docstrings antigas de `salario/plano.py:81` e `salario/views.py:288`.
 **Where**: `salario/views.py`
 **Depends on**: None
 **Reuses**: views do `planejamento-das-partes`
-**Requirement**: PMES-18, PMES-38, PMES-44
+**Requirement**: PMES-18, PMES-44, PMES-54, PMES-55
 
 **Tools**:
 
@@ -392,16 +408,18 @@ Cria também `concluir_assistente`.
 **Done when**:
 
 - [ ] Testes de API:
-  - as três respondem 200 com o corpo do design (`accepted`, lista de padrões, `first_time: false`);
-  - chamar de novo não muda nada;
+  - aceitar sugestões e concluir o assistente respondem 200 com o corpo do design, e chamar de novo não muda nada;
+  - `GET /salary/spending-patterns/?year=2026&month=11` traz as médias, os meses e o pote;
+  - `PUT`, `DELETE` e `dismiss` de padrão respondem 404;
   - recurso travado responde 403;
   - sem autenticação responde 401.
+- [ ] `test_api_padroes.py` passa a cobrir a consulta, com o motivo no commit
 - [ ] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
 - [ ] Build gate do backend no fim da fase
 
 **Tests**: integration
 **Gate**: build
-**Commit**: `feat: cria as rotas de aceitar sugestões e concluir o assistente do plano`
+**Commit**: `feat: ajusta as rotas de padrões, sugestões de pote e assistente do plano`
 
 ---
 
@@ -409,11 +427,14 @@ Cria também `concluir_assistente`.
 
 ### T11: Atualizar os tipos e serviços do plano do mês
 
-**What**: Tipos do corpo novo do plano (`incomes`, `to_distribute`, `pattern_suggestion`, `apply_preview`, `first_time`, `month_salary`) e as chamadas novas em `salarioService`.
+**What**: Tipos do corpo novo do plano e as chamadas novas em `salarioService`, e saem as chamadas de gravar, excluir e recusar padrão:
+- **Plano:** `incomes`, `to_distribute`, `average`, `average_months`, `forecast_origin`, `last_month`, `category_icon`, `category_color`, `apply_preview` e `first_time`.
+- **Referências:** `month_salary`.
+- **Padrões:** a consulta.
 **Where**: `src/services/salario.ts`
 **Depends on**: None
 **Reuses**: `apiClient`, tipos em `src/types/salario.ts`
-**Requirement**: PMES-01, PMES-03, PMES-18, PMES-38, PMES-44
+**Requirement**: PMES-01, PMES-03, PMES-18, PMES-44, PMES-54
 
 **Tools**:
 
@@ -571,15 +592,16 @@ Cria também `concluir_assistente`.
 
 ### T16: Reescrever a linha da categoria no plano
 
-**What**: `CategoriaDoPlano.tsx` compacto com:
-- o nome, que abre os certos e os planejados;
-- o previsto editável e "Sugestão R$ X" com "Usar";
+**What**: `CategoriaDoPlano.tsx` com:
+- o quadrado da categoria (ícone e cor; sem eles, cor neutra e inicial) e o nome em 15px e peso 600;
+- a origem do previsto embaixo do nome;
+- o botão "Usar R$ X de {mês}", o previsto editável e "Mudar de pote";
 - realizado e desvio só com gasto;
-- "Mudar de pote" pela `EscolhaDoPote`.
+- o nome abre os certos e os planejados.
 **Where**: `src/components/salario/CategoriaDoPlano.tsx`
 **Depends on**: T11, T14
-**Reuses**: `MoneyInput`, `EscolhaDoPote`, regras atuais do ajuste e do aviso de certos acima do previsto
-**Requirement**: PMES-28, PMES-29, PMES-33, PMES-35, PMES-36
+**Reuses**: `MoneyInput`, `EscolhaDoPote`, regras atuais do ajuste e do aviso de certos acima do previsto; seção 7.1 e "Quadrado de categoria" do `DESIGN.md`
+**Requirement**: PMES-28, PMES-29, PMES-33, PMES-38, PMES-39, PMES-53, PMES-59
 
 **Tools**:
 
@@ -589,9 +611,11 @@ Cria também `concluir_assistente`.
 **Done when**:
 
 - [ ] Testes:
+  - o quadrado usa a cor e o ícone da categoria, e a inicial sem ícone;
+  - cada origem mostra o texto exato ("Média de ago a out", "Certos do mês", "Ajustado neste mês", "Sem média: gasto em menos de 2 dos 3 meses");
+  - "Usar R$ 250,00 de outubro" aparece com `last_month` e chama o ajuste com 250.00, e não aparece sem ele;
   - sem gasto, a linha não tem "Realizado", "Desvio" nem barra;
   - com gasto, mostra realizado e "Desvio de 15%";
-  - "Usar" grava o padrão;
   - "Mudar de pote" abre a escolha;
   - os certos por origem e o aviso de certos acima do previsto continuam;
   - mês passado sem campos editáveis.
@@ -600,23 +624,26 @@ Cria também `concluir_assistente`.
 
 **Tests**: unit
 **Gate**: quick (frontend)
-**Commit**: `feat: deixa a linha da categoria do plano compacta`
+**Commit**: `feat: destaca a categoria no plano com ícone, cor e origem do previsto`
 
 ---
 
 ### Phase 5: Potes e container
 
-### T17: Criar o pote do mês em linha-resumo
+### T17: Criar o pote do mês
 
-**What**: `PoteDoMes.tsx`, que substitui `ParteDoMes.tsx`:
-- linha-resumo com nome, valor, previsto e livre, ou "Passa R$ X", que abre e fecha;
-- vem aberto com excesso, com o aviso em fundo tingido e ícone;
-- barra e realizado só com gasto;
+**What**: `PoteDoMes.tsx`, que substitui `ParteDoMes.tsx`, um cartão com:
+- o pote (medição): borda e líquido na cor do pote no "Seu plano", nível do previsto sobre o valor limitado a 100%, onda no topo e cor de alerta acima do valor;
+- nome, regra, barra do previsto, valor e livre, ou "Passa R$ X";
+- barra de realizado só com gasto;
+- abre e fecha, e vem aberto com excesso;
 - "Nenhuma categoria neste pote." com "Adicionar categorias".
+
+A medição segue o `DESIGN.md`.
 **Where**: `src/components/salario/PoteDoMes.tsx`
 **Depends on**: None
-**Reuses**: `CategoriaDoPlano`, `EscolhaDoPote`, `BarraDeRota`
-**Requirement**: PMES-21, PMES-25, PMES-26, PMES-27, PMES-30, PMES-31, PMES-34
+**Reuses**: `CategoriaDoPlano`, `EscolhaDoPote`, `corDaParte`, `BarraDeRota`
+**Requirement**: PMES-21, PMES-25, PMES-26, PMES-27, PMES-30, PMES-31, PMES-34, PMES-60
 
 **Tools**:
 
@@ -626,10 +653,11 @@ Cria também `concluir_assistente`.
 **Done when**:
 
 - [ ] Testes:
-  - linha-resumo com valor, previsto e livre;
-  - Diversão com previsto de R$ 633,90 e valor de R$ 470,36 vem aberta com "Passa R$ 163,54";
+  - cartão com valor, previsto e livre;
+  - o nível do pote tem a altura da razão previsto sobre valor e a cor do pote;
+  - Diversão com previsto de R$ 633,90 e valor de R$ 470,36 vem aberta com "Passa R$ 163,54" e o nível em cor de alerta;
   - clicar abre e fecha;
-  - sem gasto, nada de realizado nem barra;
+  - sem gasto, nada de realizado;
   - pote vazio com "Adicionar categorias" move a categoria escolhida;
   - o aviso de excesso não usa borda lateral.
 - [ ] `parte-do-mes.test.tsx` substituído por `pote-do-mes.test.tsx`, mantendo os casos de PLANO-14, PLANO-22 e PLANO-33 adaptados
@@ -637,7 +665,7 @@ Cria também `concluir_assistente`.
 
 **Tests**: unit
 **Gate**: quick (frontend)
-**Commit**: `feat: mostra cada pote do mês numa linha-resumo`
+**Commit**: `feat: mostra cada pote do mês com o nível do previsto`
 
 ---
 
@@ -668,17 +696,15 @@ Cria também `concluir_assistente`.
 
 ---
 
-### T19: Criar as pendências e a aplicação do mês
+### T19: Criar as etapas do mês
 
-**What**: `PendenciasDoMes.tsx` com:
-- a lista do que falta, com atalhos;
-- "Usar N sugestões de padrão";
-- "Pronto para aplicar" e a prévia "Vai criar N Rotas e atualizar M" com "Confirmar" e "Cancelar";
-- o estado aplicado com a data.
-**Where**: `src/components/salario/PendenciasDoMes.tsx`
+**What**: `EtapasDoMes.tsx` com as etapas "Entradas", "Potes" e "Aplicar" no topo:
+- cada etapa com o estado (concluída, a da vez, pendente);
+- o que falta em cada uma ("Confirme as entradas", "{N} categorias a distribuir", "{pote} passa R$ X"), levando ao lugar dela.
+**Where**: `src/components/salario/EtapasDoMes.tsx`
 **Depends on**: None
-**Reuses**: `salarioService.aplicarPlano`, `Popover`
-**Requirement**: PMES-37, PMES-38, PMES-46, PMES-47, PMES-48, PMES-49
+**Reuses**: tokens e medidas do `DESIGN.md`
+**Requirement**: PMES-46, PMES-56
 
 **Tools**:
 
@@ -688,30 +714,95 @@ Cria também `concluir_assistente`.
 **Done when**:
 
 - [ ] Testes:
-  - cada pendência aparece com o texto exato e leva ao lugar dela;
-  - "Usar 2 sugestões de padrão" chama a rota;
-  - sem pendências, "Pronto para aplicar" é a única ação em destaque;
-  - aplicar mostra a prévia com "Vai criar 2 Rotas e atualizar 1", e "Cancelar" não chama a API;
-  - depois de aplicar, "Aplicado nas Rotas em 01/11/2026. As mudanças vão direto para as Rotas.".
+  - com entradas sugeridas, "Entradas" é a da vez com "Confirme as entradas";
+  - com entradas confirmadas e 3 categorias a distribuir, "Entradas" está concluída e "Potes" mostra "3 categorias a distribuir";
+  - com um pote estourado, aparece "Diversão passa R$ 163,54";
+  - cada item leva ao bloco certo;
+  - plano aplicado deixa as três concluídas.
 - [ ] Gate check passes: `npx vitest run tests/salario`
 
 **Tests**: unit
 **Gate**: quick (frontend)
-**Commit**: `feat: mostra o que falta no mês e aplica com prévia`
+**Commit**: `feat: mostra as etapas do mês com o que falta em cada uma`
+
+---
+
+### T25: Criar o fluxo do salário
+
+**What**: `FluxoDoSalario.tsx` liga as entradas do total, à esquerda, a cada pote, à direita:
+- faixas SVG de largura proporcional ao valor, na cor de cada pote, com o nome e o valor do pote;
+- rótulo para leitor de tela;
+- desenho da esquerda para a direita (`motion-draw`) e nada animado com movimento reduzido;
+- abaixo de 768px, a `BarraDaDivisao`.
+**Where**: `src/components/salario/FluxoDoSalario.tsx`
+**Depends on**: None
+**Reuses**: `corDaParte`, `BarraDaDivisao`, `dinheiro.ts`
+**Requirement**: PMES-57, PMES-58, PMES-62
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [ ] Testes:
+  - com Bolsa IC (R$ 4.000) e Vale (R$ 437) e seis potes, o rótulo de leitor de tela lista as duas entradas e os seis potes em reais;
+  - cada pote aparece com nome e valor;
+  - a faixa maior é a do pote de maior valor;
+  - com `matchMedia` de largura menor que 768px, aparece a barra de 100% com os mesmos potes;
+  - com `prefers-reduced-motion`, nenhuma classe de animação é aplicada.
+- [ ] Gate check passes: `npx vitest run tests/salario`
+
+**Tests**: unit
+**Gate**: quick (frontend)
+**Commit**: `feat: desenha o fluxo do salário das entradas para os potes`
+
+---
+
+### T26: Criar a barra de ação do mês
+
+**What**: `BarraDeAcaoDoMes.tsx`, fixa no rodapé da seção, com:
+- previsto total, livre total e a quantidade de potes que passam do valor;
+- "Pronto para aplicar" quando nada falta;
+- "Aplicar nas Rotas" com a prévia "Vai criar N Rotas e atualizar M", e "Confirmar" e "Cancelar";
+- depois de aplicar, o selo "Aplicado nas Rotas em {data}. As mudanças vão direto para as Rotas." (`motion-done`).
+**Where**: `src/components/salario/BarraDeAcaoDoMes.tsx`
+**Depends on**: None
+**Reuses**: `salarioService.aplicarPlano`, `Popover`
+**Requirement**: PMES-47, PMES-48, PMES-49, PMES-61
+
+**Tools**:
+
+- MCP: NONE
+- Skill: NONE
+
+**Done when**:
+
+- [ ] Testes:
+  - a barra mostra previsto, livre e "1 pote passa do valor";
+  - sem pendências, "Pronto para aplicar" e "Aplicar nas Rotas" é o único botão dourado da seção;
+  - aplicar mostra "Vai criar 2 Rotas e atualizar 1", e "Cancelar" não chama a API;
+  - confirmar chama a API e mostra "Aplicado nas Rotas em 01/11/2026. As mudanças vão direto para as Rotas.".
+- [ ] Gate check passes: `npx vitest run tests/salario`
+
+**Tests**: unit
+**Gate**: quick (frontend)
+**Commit**: `feat: fixa a barra de ação do mês com a prévia da aplicação`
 
 ---
 
 ### T20: Reescrever o container do plano do mês
 
-**What**: `PlanoDoMes.tsx` passa a montar:
-- o mês, `TotalDoMes`, `PendenciasDoMes` e `ADistribuir`;
-- os potes numa coluna e `ForaDosPotes`.
+**What**: `PlanoDoMes.tsx` passa a montar, numa coluna e entrando em sequência (`motion-enter`):
+- o mês, `EtapasDoMes`, `TotalDoMes` com o `FluxoDoSalario` e `ADistribuir`;
+- os potes, `ForaDosPotes` e `BarraDeAcaoDoMes`.
 
-Mantém as travas, o só leitura e o gasto planejado, e remove `ParteDoMes.tsx`.
+Uma categoria que muda de pote usa transição de layout do `framer-motion`. Mantém as travas, o só leitura e o gasto planejado, e remove `ParteDoMes.tsx`.
 **Where**: `src/components/salario/PlanoDoMes.tsx`
-**Depends on**: T17, T18, T19
+**Depends on**: T17, T18, T19, T25, T26
 **Reuses**: `EntradasDoMes`, `TotalDoMes`, `ADistribuir`, `GastoPlanejadoForm`
-**Requirement**: PMES-25, PMES-14
+**Requirement**: PMES-25, PMES-14, PMES-62
 
 **Tools**:
 
@@ -721,7 +812,8 @@ Mantém as travas, o só leitura e o gasto planejado, e remove `ParteDoMes.tsx`.
 **Done when**:
 
 - [ ] Testes:
-  - ordem dos blocos (total, pendências, a distribuir, potes, fora dos potes) numa coluna;
+  - ordem dos blocos (etapas, total com fluxo, a distribuir, potes, fora dos potes, barra de ação) numa coluna;
+  - com `prefers-reduced-motion`, nenhuma animação de entrada;
   - "Escolher entradas" abre a lista;
   - mês passado só para leitura;
   - plano travado com o nome do recurso;
@@ -772,13 +864,13 @@ Mantém as travas, o só leitura e o gasto planejado, e remove `ParteDoMes.tsx`.
 
 ---
 
-### T22: Mostrar o pote no painel de padrões
+### T22: Tornar o painel de padrões só de consulta
 
-**What**: `PadroesDeGasto.tsx` mostra o pote de cada categoria, ou "A distribuir" ou "Fora dos potes".
+**What**: `PadroesDeGasto.tsx` passa a só mostrar, para cada categoria, a média do mês, o gasto de cada um dos 3 meses e o pote (ou "A distribuir" ou "Fora dos potes"), sem campos nem botões de gravar.
 **Where**: `src/components/salario/PadroesDeGasto.tsx`
 **Depends on**: None
-**Reuses**: o mapa do corpo do plano
-**Requirement**: PMES-39
+**Reuses**: a consulta de `GET /salary/spending-patterns/`
+**Requirement**: PMES-54
 
 **Tools**:
 
@@ -787,12 +879,16 @@ Mantém as travas, o só leitura e o gasto planejado, e remove `ParteDoMes.tsx`.
 
 **Done when**:
 
-- [ ] Testes: Beleza aparece com "Necessidades"; uma categoria sem linha aparece com "A distribuir"
+- [ ] Testes:
+  - Mercado aparece com a média de R$ 234,00, os gastos de agosto, setembro e outubro e "Necessidades";
+  - uma categoria sem linha aparece com "A distribuir";
+  - o painel não tem campo de valor nem botões de aceitar, editar ou recusar.
+- [ ] `padroes.test.tsx` passa a cobrir a consulta, com o motivo no commit
 - [ ] Gate check passes: `npx vitest run tests/salario`
 
 **Tests**: unit
 **Gate**: quick (frontend)
-**Commit**: `feat: mostra o pote de cada categoria nos padrões de gasto`
+**Commit**: `refactor: deixa o painel de padrões só para consulta das médias`
 
 ---
 
@@ -854,7 +950,11 @@ Phase 1 → Phase 2 → Phase 3 → Phase 4 → Phase 5 → Phase 6
 
 As ligações de cada fase são as dos blocos da seção Execution Plan.
 
-Batches (~7 tarefas, fases inteiras): Fases 1 e 2 (8 tarefas, backend), Fases 3 e 4 (8 tarefas, API e blocos da interface), Fases 5 e 6 (8 tarefas, interface).
+Batches (até ~7 tarefas, fases inteiras): o lote 1 (Fases 1 e 2, menos T6 e T7) já rodou. Os próximos são:
+- **Lote 2:** T7, T6, T9 e T10, o backend que falta.
+- **Lote 3:** Fase 4, os blocos da interface.
+- **Lote 4:** Fase 5, os potes e o container.
+- **Lote 5:** Fase 6, o assistente e a Partilha.
 
 ---
 
@@ -863,20 +963,21 @@ Batches (~7 tarefas, fases inteiras): Fases 1 e 2 (8 tarefas, backend), Fases 3 
 | Task | Scope | Status |
 | ---- | ----- | ------ |
 | T1 | Modelos de um app | ✅ Granular |
-| T2 | 1 campo | ✅ Granular |
+| T2 | Dispensada | ✅ Granular |
 | T3 | 1 módulo novo | ✅ Granular |
 | T4 | 1 função e o corpo | ✅ Granular |
 | T5 | Mapa e o corpo dele | ⚠️ Coeso, mesmo arquivo |
-| T6 | 3 campos do corpo | ⚠️ Coeso, mesmo arquivo |
-| T7 | 1 função | ✅ Granular |
+| T6 | Previsto e campos do corpo | ⚠️ Coeso, mesmo arquivo |
+| T7 | 1 módulo e a saída de 2 modelos | ⚠️ Coeso, mesma regra |
 | T8 | 1 campo | ✅ Granular |
 | T9 | 1 rota | ✅ Granular |
-| T10 | 3 rotas pequenas | ⚠️ Coeso, mesmo arquivo |
+| T10 | Rotas de um arquivo | ⚠️ Coeso, mesmo arquivo |
 | T11 | Tipos e serviços | ✅ Granular |
 | T12 a T19 | 1 componente cada | ✅ Granular |
 | T20 | 1 container | ✅ Granular |
 | T21 a T23 | 1 componente cada | ✅ Granular |
 | T24 | Textos de uma pasta | ⚠️ Coeso, só texto |
+| T25, T26 | 1 componente cada | ✅ Granular |
 
 ---
 
@@ -889,7 +990,7 @@ Batches (~7 tarefas, fases inteiras): Fases 1 e 2 (8 tarefas, backend), Fases 3 
 | T3 | T1 | T1 → T3 | ✅ Match |
 | T4 | T3 | T3 → T4 | ✅ Match |
 | T5 | None | - | ✅ Match |
-| T6 | T5 | T5 → T6 | ✅ Match |
+| T6 | T5, T7 | T5 → T6, T7 → T6 | ✅ Match |
 | T7 | None | - | ✅ Match |
 | T8 | None | - | ✅ Match |
 | T9 | None | - | ✅ Match |
@@ -903,13 +1004,15 @@ Batches (~7 tarefas, fases inteiras): Fases 1 e 2 (8 tarefas, backend), Fases 3 
 | T17 | None | - | ✅ Match |
 | T18 | None | - | ✅ Match |
 | T19 | None | - | ✅ Match |
-| T20 | T17, T18, T19 | T17/T18/T19 → T20 | ✅ Match |
+| T25 | None | - | ✅ Match |
+| T26 | None | - | ✅ Match |
+| T20 | T17, T18, T19, T25, T26 | T17/T18/T19/T25/T26 → T20 | ✅ Match |
 | T21 | None | - | ✅ Match |
 | T22 | None | - | ✅ Match |
 | T23 | None | - | ✅ Match |
 | T24 | T21, T22, T23 | T21/T22/T23 → T24 | ✅ Match |
 
-As dependências entre fases vêm da ordem delas. Exemplos: T5 usa o `created_at` do T2; T9 usa T3 e T4; T11 usa as rotas da Fase 3; T17 usa T14 e T16; T21 usa T12, T15 e T16; T23 usa T8.
+As dependências entre fases vêm da ordem delas. Exemplos: T6 usa T3, T4 e o `created_at` das categorias; T9 usa T3 e T4; T11 usa as rotas da Fase 3; T17 usa T14 e T16; T21 usa T12, T15 e T16; T23 usa T8.
 
 ---
 
@@ -922,4 +1025,4 @@ As dependências entre fases vêm da ordem delas. Exemplos: T5 usa o `created_at
 | T3 a T8 | Serviços do backend | integration | integration | ✅ OK |
 | T9, T10 | Rotas da API | integration | integration | ✅ OK |
 | T11 | Serviços e tipos (frontend) | none | none | ✅ OK |
-| T12 a T24 | Componentes da Partilha | unit (frontend) | unit | ✅ OK |
+| T12 a T26 | Componentes da Partilha | unit (frontend) | unit | ✅ OK |
