@@ -174,7 +174,7 @@ T23 → T24
 
 **Done when**:
 
-- [ ] Testes 1:1 com os ACs, com valores exatos:
+- [x] Testes 1:1 com os ACs, com valores exatos:
   - **Janela:** do dia 1 do mês anterior ao fim do mês; receitas pendentes entram; ajustes de saldo e despesas ficam fora.
   - **Primeira sugestão:** pega as receitas de 30/10 e deixa de fora a de 06/10.
   - **Sugestão pelo mês anterior:** mesma categoria e mesma conta, até 10 dias de diferença; com duas candidatas, fica a mais próxima; no dia 31, usa o último dia do mês.
@@ -182,7 +182,7 @@ T23 → T24
   - **Fora da janela:** recusa com "A entrada não está na janela do mês.".
   - **Escolha vazia:** confirmar sem nenhuma entrada apaga a escolha.
   - **Total:** soma os valores atuais (editar a transação muda o total; excluir tira); o valor esperado só vale sem entradas.
-- [ ] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
 
 **Tests**: integration
 **Gate**: quick
