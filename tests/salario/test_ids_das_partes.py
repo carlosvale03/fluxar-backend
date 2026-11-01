@@ -3,7 +3,7 @@ Salvar o plano mantendo os ids das partes (PLANO-05, PLANO-06, AD-059).
 
 Com `id`, a parte é atualizada no lugar e mantém as categorias dela; sem
 nenhum id antigo entre as partes enviadas (troca de modelo), o mapa de
-categorias volta para a sugestão inicial, e os padrões de valor ficam.
+categorias volta para a sugestão inicial.
 """
 from decimal import Decimal
 

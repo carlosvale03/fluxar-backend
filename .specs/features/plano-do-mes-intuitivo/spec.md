@@ -302,24 +302,24 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-33 | P1: Potes numa coluna, sem ruído | - | Pending |
 | PMES-34 | P1: Potes numa coluna, sem ruído | - | Pending |
 | PMES-35 | P1: Previsto recalculado todo mês | T7 | Implementing |
-| PMES-36 | P1: Previsto recalculado todo mês | - | Pending |
-| PMES-37 | P1: Previsto recalculado todo mês | - | Pending |
-| PMES-38 | P1: Previsto recalculado todo mês | - | Pending |
-| PMES-39 | P1: Previsto recalculado todo mês | - | Pending |
-| PMES-40 | P1: Assistente da primeira vez | - | Pending |
+| PMES-36 | P1: Previsto recalculado todo mês | T6 | Implementing |
+| PMES-37 | P1: Previsto recalculado todo mês | T6 | Implementing |
+| PMES-38 | P1: Previsto recalculado todo mês | T6 | Implementing |
+| PMES-39 | P1: Previsto recalculado todo mês | T6 | Implementing |
+| PMES-40 | P1: Assistente da primeira vez | T6 | Implementing |
 | PMES-41 | P1: Assistente da primeira vez | - | Pending |
 | PMES-42 | P1: Assistente da primeira vez | - | Pending |
 | PMES-43 | P1: Assistente da primeira vez | - | Pending |
-| PMES-44 | P1: Assistente da primeira vez | - | Pending |
+| PMES-44 | P1: Assistente da primeira vez | T6 | Implementing |
 | PMES-45 | P1: Assistente da primeira vez | - | Pending |
 | PMES-46 | P2: Conferir e aplicar o mês | - | Pending |
 | PMES-47 | P2: Conferir e aplicar o mês | - | Pending |
-| PMES-48 | P2: Conferir e aplicar o mês | - | Pending |
+| PMES-48 | P2: Conferir e aplicar o mês | T6 | Implementing |
 | PMES-49 | P2: Conferir e aplicar o mês | - | Pending |
 | PMES-50 | P2: Um valor de salário na Partilha | T8 | Implementing |
 | PMES-51 | P2: Um valor de salário na Partilha | T8 | Implementing |
 | PMES-52 | P2: Um valor de salário na Partilha | - | Pending |
-| PMES-53 | P1: Previsto recalculado todo mês | - | Pending |
+| PMES-53 | P1: Previsto recalculado todo mês | T6 | Implementing |
 | PMES-54 | P1: Previsto recalculado todo mês | T7 | Implementing |
 | PMES-55 | P1: Previsto recalculado todo mês | T7 | Implementing |
 | PMES-56 | P1: Tela que se lê de relance | - | Pending |
@@ -330,7 +330,7 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-61 | P1: Tela que se lê de relance | - | Pending |
 | PMES-62 | P1: Tela que se lê de relance | - | Pending |
 
-**Coverage:** 62 total, 24 mapped to tasks, 38 unmapped ⚠️
+**Coverage:** 62 total, 32 mapped to tasks, 30 unmapped ⚠️
 
 ---
 

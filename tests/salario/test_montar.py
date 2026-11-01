@@ -74,7 +74,7 @@ class SeisPotesTests(MontarTestCase):
         )
         necessidades = self.parte_por_nome(corpo, 'Necessidades')
         self.assertEqual(self.categoria_por_nome(necessidades, 'Mercado')['forecast'], '400.00')
-        self.assertEqual(self.categoria_por_nome(necessidades, 'Mercado')['pattern'], '400.00')
+        self.assertEqual(self.categoria_por_nome(necessidades, 'Mercado')['average'], '400.00')
         self.assertEqual(necessidades['forecast_total'], '400.00')
         self.assertEqual(necessidades['free'], '1800.00')
         self.assertEqual(necessidades['excess'], '0.00')

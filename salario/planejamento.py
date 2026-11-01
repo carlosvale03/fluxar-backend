@@ -36,6 +36,15 @@ Plano do mês (PLANO-14, PLANO-18, PLANO-19, PLANO-22, PLANO-23, AD-058):
   existe; senão, o maior valor entre a média do mês (`padroes.medias`,
   PMES-35) e a soma dos certos, mais os gastos planejados (PMES-36, AD-063).
   A média é recalculada a cada mês; o ajuste vale só no mês dele (PMES-37).
+- A origem do previsto é `ajuste` com ajuste do mês (no aplicado, com a
+  Rota diferente do calculado), `certos` quando os certos passam da média,
+  `media` com média e `sem_media` sem nenhum dos dois (PMES-53).
+- `last_month` traz o limite da Rota da categoria no mês anterior quando ele
+  é diferente do previsto; usá-lo é o mesmo ajuste do mês (PMES-38, PMES-39).
+- `apply_preview` conta as Rotas que aplicar vai criar e as que vai
+  atualizar (PMES-48).
+- `first_time` vale enquanto o assistente não foi concluído, nenhum mês tem
+  entradas confirmadas e o mapa não tem linha (PMES-40, PMES-44).
 - Cada parte mostra o valor, a soma dos previstos das categorias dela, o
   livre (valor menos previsto) e o excesso, quando o previsto passa do valor.
 - As categorias "Fora dos potes" com previsto maior que zero vêm num grupo
@@ -58,7 +67,7 @@ Aplicação nas Rotas (PLANO-26 a PLANO-30, AD-058):
 Ajuste do previsto e gastos planejados (PLANO-24, PLANO-35, PLANO-37):
 
 - No rascunho, o ajuste grava o previsto final da categoria só naquele mês,
-  sem mudar o padrão; no aplicado, grava o limite da Rota, e o ajuste a
+  sem mudar a média dos meses seguintes; no aplicado, grava o limite da Rota, e o ajuste a
   zero exclui a Rota (PLANO-30).
 - O gasto planejado soma no previsto da categoria só no mês dele. Incluir
   ou excluir um gasto planejado soma ou subtrai no ajuste do rascunho,
@@ -83,7 +92,7 @@ from django.db.models import Min, Q, Sum
 from django.utils import timezone
 from django.db.models.functions import Coalesce
 
-from accounts.faturas import mes_seguinte
+from accounts.faturas import mes_anterior, mes_seguinte
 from budgets.models import Budget
 from core.texto import normalizar
 from core.valores import dinheiro
@@ -104,6 +113,12 @@ CEM = Decimal('100')
 
 # Categoria com a linha do mapa e a parte nula: "Fora dos potes" (AD-061)
 FORA = 'fora'
+
+# Origens do previsto (PMES-53)
+MEDIA = 'media'
+CERTOS = 'certos'
+AJUSTE = 'ajuste'
+SEM_MEDIA = 'sem_media'
 
 # Origens dos certos (PLANO-21)
 RECORRENTE = 'recurring'
@@ -242,6 +257,10 @@ def _categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano):
     """As categorias principais ativas com a média, os certos, o ajuste, os planejados e o previsto."""
     medias = padroes.medias(usuario, ano, mes)
     certos_do_mes = certos(usuario, ano, mes)
+    mes_ant, ano_ant = mes_anterior(mes, ano)
+    do_mes_anterior = dict(
+        Budget.objects.filter(user=usuario, year=ano_ant, month=mes_ant).values_list('category_id', 'amount_limit')
+    )
     ajustes, planejados, rotas = {}, {}, None
     if plano_do_mes is not None and plano_do_mes.aplicado_em is not None:
         rotas = dict(
@@ -253,23 +272,38 @@ def _categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano):
             planejados.setdefault(gasto.categoria_id, []).append(gasto)
     linhas = []
     for categoria in categorias_principais(usuario):
-        padrao = medias[categoria.pk]['average']
+        media = medias[categoria.pk]
         lista = certos_do_mes.get(categoria.pk, [])
         soma_dos_certos = sum((c['amount'] for c in lista), ZERO)
         do_mes = planejados.get(categoria.pk, [])
         soma_dos_planejados = sum((g.valor for g in do_mes), ZERO)
         ajuste = ajustes.get(categoria.pk)
+        calculado = max(media['average'], soma_dos_certos) + soma_dos_planejados
         if rotas is not None:
             # Aplicado: a Rota é o previsto (AD-058)
             previsto = rotas.get(categoria.pk, ZERO)
         elif ajuste is not None:
             previsto = ajuste
         else:
-            previsto = max(padrao, soma_dos_certos) + soma_dos_planejados
+            previsto = calculado
+        if ajuste is not None or (rotas is not None and previsto != calculado):
+            origem = AJUSTE
+        elif soma_dos_certos > media['average']:
+            origem = CERTOS
+        elif media['average'] > 0:
+            origem = MEDIA
+        else:
+            origem = SEM_MEDIA
+        anterior = do_mes_anterior.get(categoria.pk)
         linhas.append({
-            'categoria': categoria, 'parte': mapa_do_plano.get(categoria.pk), 'padrao': padrao,
+            'categoria': categoria, 'parte': mapa_do_plano.get(categoria.pk), 'media': media,
             'certos': lista, 'soma_dos_certos': soma_dos_certos, 'planejados': do_mes,
-            'ajuste': ajuste, 'previsto': previsto,
+            'ajuste': ajuste, 'previsto': previsto, 'origem': origem,
+            # O limite da Rota do mês anterior, quando muda o previsto (PMES-38)
+            'mes_anterior': (
+                {'year': ano_ant, 'month': mes_ant, 'amount': dinheiro(anterior)}
+                if anterior is not None and anterior != previsto else None
+            ),
         })
     return linhas
 
@@ -303,8 +337,14 @@ def _categoria_em_json(linha):
     return {
         'category': str(linha['categoria'].pk),
         'category_name': linha['categoria'].name,
+        'category_icon': linha['categoria'].icon,
+        'category_color': linha['categoria'].color,
         'part': str(linha['parte']) if linha['parte'] not in (None, FORA) else None,
-        'pattern': dinheiro(linha['padrao']) if linha['padrao'] is not None else None,
+        # A média do mês e os meses que a formam (PMES-35)
+        'average': dinheiro(linha['media']['average']),
+        'average_months': [{**m, 'spent': dinheiro(m['spent'])} for m in linha['media']['months']],
+        'forecast_origin': linha['origem'],
+        'last_month': linha['mes_anterior'],
         'certain_total': dinheiro(linha['soma_dos_certos']),
         'certain': [_certo_em_json(c) for c in linha['certos']],
         'planned': [
@@ -326,9 +366,11 @@ def montar(usuario, ano, mes):
         'has_plan': bool(gestao and gestao.plano_salvo),
         'applied': False,
         'applied_at': None,
+        'first_time': False,
     }
     if not corpo['has_plan']:
         return corpo
+    corpo['first_time'] = primeira_vez(gestao)
     partes = plano.partes_do_plano(usuario, gestao)
     plano_do_mes = PlanoDoMes.objects.filter(gestao=gestao, ano=ano, mes=mes).first()
     if plano_do_mes is not None and plano_do_mes.aplicado_em is not None:
@@ -407,7 +449,35 @@ def montar(usuario, ano, mes):
         },
         # Sem escolha gravada: fora de todos os potes até o usuário escolher (PMES-15 a PMES-17, PMES-23)
         'to_distribute': [a_distribuir_em_json(linha) for linha in a_distribuir],
+        'apply_preview': previa_da_aplicacao(usuario, ano, mes, linhas),
     }
+
+
+def primeira_vez(gestao):
+    """Sem assistente concluído, sem entradas confirmadas em nenhum mês e sem mapa (PMES-40)."""
+    return (
+        gestao.assistente_concluido_em is None
+        and not gestao.planos_do_mes.filter(entradas_confirmadas_em__isnull=False).exists()
+        and not gestao.categorias_nas_partes.exists()
+    )
+
+
+def previa_da_aplicacao(usuario, ano, mes, linhas):
+    """`{create, update}`: as Rotas que aplicar vai criar e as que vai atualizar (PMES-48)."""
+    com_rota = set(Budget.objects.filter(user=usuario, year=ano, month=mes).values_list('category_id', flat=True))
+    com_previsto = [linha['categoria'].pk for linha in linhas if linha['previsto'] > 0]
+    atualizar = sum(1 for categoria in com_previsto if categoria in com_rota)
+    return {'create': len(com_previsto) - atualizar, 'update': atualizar}
+
+
+def concluir_assistente(usuario):
+    """Marca o assistente da primeira vez como concluído, só na primeira chamada (PMES-44, PMES-45)."""
+    gestao, _ = GestaoDoSalario.objects.get_or_create(user=usuario)
+    if gestao.assistente_concluido_em is None:
+        gestao.assistente_concluido_em = timezone.now()
+        gestao.save(update_fields=['assistente_concluido_em'])
+        # Só ids (AD-019)
+        logger.info('Assistente do plano concluído usuario=%s', usuario.pk)
 
 
 @transaction.atomic

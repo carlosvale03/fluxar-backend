@@ -61,7 +61,7 @@ class AjusteTests(AjusteTestCase):
 
         corpo = planejamento.montar(self.a.usuario, 2026, 11)
         mercado = next(c for p in corpo['parts'] for c in p['categories'] if c['category_name'] == 'Mercado')
-        self.assertEqual((mercado['adjusted'], mercado['pattern']), ('380.00', '400.00'))
+        self.assertEqual((mercado['adjusted'], mercado['average']), ('380.00', '400.00'))
 
     def test_ajustar_de_novo_troca_o_valor(self):
         planejamento.ajustar(self.a.usuario, 2026, 11, self.mercado, Decimal('380.00'))

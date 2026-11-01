@@ -279,7 +279,7 @@ T23 → T24
 
 **Done when**:
 
-- [ ] Testes:
+- [x] Testes:
   - com gastos de R$ 300, R$ 0 e R$ 401 em agosto, setembro e outubro, o previsto de novembro é R$ 234 e `forecast_origin` é `media`;
   - certos maiores que a média dão `certos`; ajuste do mês dá `ajuste`; gasto em 1 dos 3 meses dá `sem_media` e previsto zero;
   - dezembro recalcula pela janela dele, sem herdar o ajuste de novembro;
@@ -288,8 +288,8 @@ T23 → T24
   - `apply_preview` conta 2 a criar e 1 a atualizar num cenário com uma Rota existente;
   - `first_time` é verdadeiro sem assistente concluído, sem entradas confirmadas e sem mapa, e falso depois de qualquer um dos três;
   - `category_icon` e `category_color` vêm da categoria.
-- [ ] Testes antigos que liam `pattern` ou o padrão salvo passam a cobrir a média, com o motivo no commit (AD-063); nenhum outro teste é removido
-- [ ] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+- [x] Testes antigos que liam `pattern` ou o padrão salvo passam a cobrir a média, com o motivo no commit (AD-063); nenhum outro teste é removido
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
 
 **Tests**: integration
 **Gate**: quick
