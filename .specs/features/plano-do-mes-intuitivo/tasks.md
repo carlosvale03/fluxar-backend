@@ -148,8 +148,10 @@ T23 → T24
 
 **Done when**:
 
-- [ ] Migração gerada; uma categoria existente antes da migração fica com `created_at` nulo e uma nova recebe a data
-- [ ] Gate check passes: `docker compose exec -T backend python manage.py test --noinput`
+- [x] Migração gerada; uma categoria existente antes da migração fica com `created_at` nulo e uma nova recebe a data
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test --noinput`
+
+**Dispensada na execução**: `Category.created_at` já existe desde a `0001_initial` de `transactions`, com `auto_now_add`, e toda categoria tem a data. A marca "Nova" (PMES-23) compara essa data com o primeiro `gravada_em` do mapa; as linhas existentes do mapa recebem a data da migração da T1, então nenhuma categoria antiga aparece como nova. Nenhuma migração nem código foi preciso.
 
 **Tests**: integration
 **Gate**: full
