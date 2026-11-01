@@ -118,6 +118,9 @@ graph TD
 
 - Todas com `[IsAuthenticated, RecursoLiberado('gestao_do_salario'), RecursoLiberado('orcamentos')]` (PLANO-31). O `GET` aceita qualquer mês; as escritas fora do atual e do seguinte respondem 400 com "Só o mês atual e o seguinte podem ser planejados." Parâmetros desconhecidos respondem 400 (`ParametrosConhecidosMixin`, AD-022).
 - `PlanPartSerializer` ganha `id` opcional, conferido contra as partes do próprio plano.
+- As escritas respondem 200 (201 no gasto planejado novo) com o corpo atualizado: o plano do mês, o mapa gravado ou a lista de padrões. A interface não precisa reler depois de gravar, exceto ao mover categoria.
+- `DELETE` de um padrão que não existe, numa categoria válida, responde 200 (idempotente).
+- No corpo do plano do mês, `unassigned.categories` traz só as categorias "Sem parte" com previsto (PLANO-23); `unassigned.without_forecast` traz as sem previsto, fora do total, para receberem parte, padrão ou gasto planejado na tela (PLANO-04, PLANO-09, PLANO-35).
 
 ### Frontend: seção "Plano do mês" na Partilha
 
@@ -211,6 +214,7 @@ class GastoPlanejado(models.Model):              # PLANO-35
 | Escrita num mês que não é o atual nem o seguinte | 400 com `detail` | Aviso no Sonner; meses passados já aparecem só para leitura |
 | Categoria, parte ou gasto de outro usuário | 400 no campo ou 404 no endereço, igual a inexistente (AD-010, AD-032) | Mensagem de "não encontrada" |
 | Recurso travado | 403 pelo `RecursoLiberado` (PLANO-31) | Seção travada com o nome do recurso que falta |
+| Aplicar sem plano de divisão salvo | 400 com `detail` "Salve um plano de divisão para planejar as partes." | Mesmo texto do estado vazio |
 | Sem plano de divisão salvo | `GET /salary/month-plan/` responde `has_plan: false` | "Salve um plano de divisão para planejar as partes." |
 | Sem salário, histórico nem valor esperado | Total `null`, partes sem valor | Campo "Quanto você espera receber neste mês" em destaque |
 | Falha no meio da aplicação | `ATOMIC_REQUESTS`: nenhuma Rota gravada | Aviso com "Tentar de novo" (AD-042) |
