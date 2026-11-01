@@ -476,14 +476,14 @@
 
 ## Handoff
 
-- **Feature**: `importacao-completa` concluída, nos dois repositórios
-- **Phase / Task**: Execute concluído (T1 a T13) e verificado: `validation.md` com PASS, 52 de 52 ACs, sensor leve com 8 de 8 mutações mortas; o usuário testou a importação no navegador com a exportação do Mobills e confirmou o resultado
-- **Completed**: leitura de todas as abas, detecção de colunas por sinônimos, papel das abas, modelo Mobills e abas contidas; rodapé "Total", situações pendentes, entrada e saída, transferência em aba de receitas e despesas, correções e exclusões de linha; repetidos com os dois tipos; criação de contas com o saldo atual (AD-055) e limite de contas para N contas; rotas `POST /api/import/analise/` e `POST /api/import/`; assistente de planilha com arquivo, abas e colunas, contas, linhas e resultado; backend com 1500 testes e frontend com 508
+- **Feature**: `planejamento-das-partes` concluída, nos dois repositórios
+- **Phase / Task**: Execute concluído (T1 a T19) e verificado: `validation.md` com PASS na iteração 4 (a 4ª rodou com autorização do usuário, além do limite de 3); 37 de 37 ACs com teste; sensor final com 6 de 6 mutações de comportamento mortas
+- **Completed**: modelos do planejamento (padrões, recusas, mapa de categorias, plano do mês, ajustes e gastos planejados); `salvar_plano` mantém os ids das partes (AD-059); padrões sugeridos pelo histórico; mapa inicial por classe e nome; total do mês e certos; montagem do plano com previsto, livre, excesso e grupo "Sem parte" (com `without_forecast`); aplicação nas Rotas (AD-058); ajuste, gastos planejados, realizado e desvio; 11 rotas da API; seção "Plano do mês" na Partilha com padrões de gasto, linha de categoria, cartão da parte, gasto planejado e aviso de certos acima do previsto; backend com 1728 testes e frontend com 677
 - **In-progress** (file:line): nenhum
-- **Deploy**: nenhuma migração; as rotas antigas de planilha continuam ativas
-- **Observações do verificador (ajustes sugeridos, não aplicados)**: o limite de 10.000 linhas conta as abas ignoradas (numa exportação do Mobills o limite real cai para cerca de 5.000 lançamentos); o arquivo de teste do Mobills tem rodapé "Total" na aba Transferências, que o arquivo real não tem; o saldo com pendente e transferência para conta vinculada só tem teste de unidade; o botão Importar fica habilitado quando as contas a criar passam do limite (a importação recusa com 403); sem as colunas de descrição e conta mapeadas, qualquer linha que comece com "Total" vira rodapé; a tela não avisa quando uma aba sem colunas de origem e destino é marcada como transferências
-- **Fora do escopo, anotado**: a exportação de aba única do app do Mobills não traz as transferências; aceitar vários arquivos na mesma importação; teste de desempenho da importação com margem curta sob carga
-- **Next step**: o usuário faz o push das duas branches `feat/importacao-completa` e abre os PRs para a `development`, começando pelo backend
+- **Deploy**: migração `salario.0003_planejamento_das_partes` (já aplicada no banco local)
+- **Observações do verificador (Minor, não aplicadas)**: a ordem alfabética das opções de categoria, o rótulo "Valor que você informou" e a guarda contra resposta atrasada de outro mês não têm teste que discrimine (sem AC); uma Rota zerada na tela de Rotas só é excluída na próxima aplicação do plano
+- **Ideias de UX vistas no navegador**: no início do mês todas as categorias mostram "Desvio de −100%" (esconder o desvio sem gasto ou comparar com o esperado até a data); aceitar as sugestões de padrão uma a uma é cansativo ("Aceitar todas")
+- **Next step**: o usuário faz o push das duas branches `feat/planejamento-das-partes` e abre os PRs para a `development`, começando pelo backend
 - **Blockers**: nenhum
 - **Uncommitted files**: nenhum
-- **Branch**: feat/importacao-completa (backend e frontend)
+- **Branch**: feat/planejamento-das-partes (backend e frontend)
