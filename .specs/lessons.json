@@ -3,7 +3,7 @@
   "promote_threshold": 2,
   "window_days": 45,
   "quarantine_threshold": 2,
-  "next_id": 24,
+  "next_id": 25,
   "lessons": [
     {
       "id": "L-001",
@@ -428,6 +428,24 @@
       ],
       "created": "2026-11-01T18:12:09Z",
       "last_seen": "2026-11-01T18:12:09Z"
+    },
+    {
+      "id": "L-024",
+      "key": "surviving_mutant::when a container merges several payload lists into the options it passes to a child form test that an item from each list appears as an option",
+      "text": "When a container merges several payload lists into the options it passes to a child form, test that an item from each list appears as an option",
+      "signal": "surviving_mutant",
+      "scope": "frontend-tests",
+      "status": "candidate",
+      "features": [
+        "planejamento-das-partes"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "F4 src/components/salario/PlanoDoMes.tsx:177 (frontend-tests)"
+      ],
+      "created": "2026-11-01T18:47:53Z",
+      "last_seen": "2026-11-01T18:47:53Z"
     }
   ]
 }

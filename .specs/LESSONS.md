@@ -152,6 +152,12 @@ Seen once or not yet corroborated. Tracked, not trusted.
 - evidence: PLANO-17, PLANO-20 (validation gaps 7 e 8) (spec)
 - last seen: 2026-11-01T18:12:09Z
 
+### L-024 - When a container merges several payload lists into the options it passes to a child form, test that an item from each list appears as an option
+- signal: `surviving_mutant` · recurrence: 1 feature(s) · scope: `frontend-tests` · harmful: 0
+- features: planejamento-das-partes
+- evidence: F4 src/components/salario/PlanoDoMes.tsx:177 (frontend-tests)
+- last seen: 2026-11-01T18:47:53Z
+
 ## Quarantined (failed when applied - ignore)
 
 A confirmed lesson that recurred alongside failure. Kept for the maintainer to review.

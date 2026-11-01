@@ -6,30 +6,105 @@
 **Date**: 2026-11-01
 **Spec**: `.specs/features/planejamento-das-partes/spec.md`
 **Verifier**: independente (autor ≠ verificador), sensor leve
+**Iteração**: 2 de 3
 
-As 37 ACs e os 8 Edge Cases têm evidência em teste, e os valores asseridos batem com a spec. O veredito é FAIL por três motivos: três mutantes sobreviveram (no frontend, o aviso de excesso com R$ 0,00 e o desvio de categoria sem previsto; no backend, o mínimo de meses da PLANO-13 com 1 mês de histórico), a interface esconde as categorias "Sem parte" sem previsto (o usuário não consegue criar padrão, incluir gasto planejado nem dar uma parte a elas pelo plano) e os testes do frontend usam um contrato que o backend não devolve (`excess: null` e categorias sem previsto em `unassigned`).
+## Iteração 2
 
-## Diff ranges
+O veredito segue FAIL por um único motivo: o mutante F4 sobreviveu. O `PlanoDoMes` passou a incluir `unassigned.without_forecast` na lista de categorias do painel de padrões e do formulário de gasto planejado (`src/components/salario/PlanoDoMes.tsx:177`), e nenhum teste confere isso; tirar a linha deixa os 173 testes de `tests/salario` passando. É justamente o caminho da interface que o gap 3 pedia para PLANO-09 e PLANO-35. As demais lacunas da iteração 1 estão fechadas ou registradas, e os mutantes B2, F1 e F2 agora morrem.
+
+### Diff ranges
+
+| Repo | Range | HEAD | Commits |
+| ---- | ----- | ---- | ------- |
+| fluxar-backend | `docs/spec-planejamento-das-partes..feat/planejamento-das-partes` | `1b81595` | 18 (novos desde a iteração 1: `26360bf` validação, `6082c8b`, `7d1614e`, `1b81595`) |
+| fluxar-frontend | `development..feat/planejamento-das-partes` | `a228fa6` | 9 (novos: `e42956f`, `a228fa6`) |
+
+### Lacunas da iteração 1
+
+| Gap | Situação | Evidência |
+| --- | -------- | --------- |
+| 1. F1, excesso de R$ 0,00 (PLANO-22) | ✅ Fechado | fixture `excess: "0.00"` em `tests/salario/parte-do-mes.test.tsx:33` (frontend) e `expect(parte).not.toHaveTextContent("O previsto passa desta parte")` em `:58`; F1 morto |
+| 2. F2, desvio com `deviation` nulo (PLANO-34) | ✅ Fechado | `tests/salario/categoria-do-plano.test.tsx:149` (frontend): `forecast "0.00"`, `spent "80.00"`, `deviation: null` → "Realizado" R$ 80,00 e `not.toHaveTextContent("Desvio de")`; F2 morto |
+| 3. Categorias "Sem parte" sem previsto somem (PLANO-04, PLANO-09, PLANO-35) | ⚠️ Corrigido no código, sem teste no `PlanoDoMes` | backend `salario/planejamento.py:359` (`without_forecast`), teste `tests/salario/test_montar.py:169` (Diversos e Mercado com `('0.00', None)`, Saúde fora, `categories` vazio e total `'0.00'`); frontend `SemParte` usa a lista (`src/components/salario/ParteDoMes.tsx:127`), testes `tests/salario/parte-do-mes.test.tsx:112`, `:126`; `PlanoDoMes.tsx:177` sem teste (mutante F4 sobreviveu) |
+| 4. Fixtures fora do contrato | ✅ Fechado no essencial | `parte-do-mes.test.tsx:33` com `excess: "0.00"`; "Viagem" movida para `without_forecast` (`:107`); `plano-do-mes.test.tsx:71` com `without_forecast: []`. Resta `excess: null` em `plano-do-mes.test.tsx:65` numa parte com total, que o backend não devolve (Minor, sem efeito nas asserções) |
+| 5. AD-058 promete aviso inexistente | ✅ Fechado | `src/components/salario/CategoriaDoPlano.tsx:156` mostra "Os gastos certos passam do previsto em R$ X." quando `certain_total > forecast`; testes `categoria-do-plano.test.tsx:158` (R$ 600 × R$ 400 → "R$ 200,00") e `:166` (iguais, sem aviso); F5 morto. A ressalva da Rota editada para zero na tela de Rotas segue sem registro na spec (Minor, não bloqueia) |
+| 6. B2, 1 mês de histórico (PLANO-13) | ✅ Fechado | `tests/salario/test_padroes.py:127`: `months_used` 1 (`:133`), Mercado sugerido com `'120.00'` e `months_with_spending` 1; B2 morto |
+| 7. "Sem histórico" (PLANO-17) | ✅ Registrado | `spec.md:47`: média de salário dos últimos meses igual a zero, mesmo com despesas |
+| 8. Compra no cartão avulsa (PLANO-20) | ✅ Registrado | `spec.md:46`: avulsa efetivada não é certo; pendente entra como "Cartão ou parcela" |
+| 9. Decisões de API | ✅ Registrado | `design.md:121` (escritas devolvem o corpo), `:122` (DELETE idempotente), `:123` (`without_forecast`), `:217` (aplicar sem plano → 400) |
+
+### Revisão do diff novo
+
+- **Realizado do grupo "Sem parte"** (`salario/planejamento.py:356`): soma só as categorias com previsto. A PLANO-33 fala das partes, e a PLANO-23 define o grupo como as "Sem parte" com previsto maior que zero; o realizado do grupo segue a mesma definição, então não fere nenhuma das duas. O gasto de uma categoria sem previsto aparece na linha dela (`_categoria_em_json` também monta `without_forecast`). Aceito.
+- **`without_forecast` no `PlanoDoMes`**: o código está certo (`PlanoDoMes.tsx:174` a `:181`), mas nenhum teste abre o painel de padrões ou o formulário de gasto planejado com uma categoria só em `without_forecast`. Ver F4.
+- **`SemParte`** deixa de filtrar por previsto e confia no contrato (`ParteDoMes.tsx:126`, `:127`); coerente com o backend.
+
+### Sensor da iteração 2
+
+Scratch isolado: backend copiado para `/tmp/sensor` no container (sem `venv` e `.git`), com o arquivo restaurado a partir de `/app` entre mutações e a pasta apagada no fim; frontend num `git worktree` destacado no scratchpad com junção de `node_modules` (removida com `rmdir` antes do `git worktree remove --force`). `git status --porcelain`: backend vazio antes e depois; frontend `?? AGENTS.md` antes e depois.
+
+| # | File:line | Mutação | Resultado |
+| - | --------- | ------- | --------- |
+| B2 | `salario/padroes.py:103` | mínimo fixo em 2 (PLANO-13) | ✅ Morto: `test_padroes.py:127` |
+| B6 | `salario/planejamento.py:360` | filtro `previsto <= 0` → `< 0` (lista vazia) | ✅ Morto: `test_montar.py:169` |
+| B7 | `salario/planejamento.py:360` | sem `parte is None` (entram categorias das partes) | ✅ Morto: `test_montar.py:169` |
+| B8 | `salario/planejamento.py:358` a `:361` | sem a chave `without_forecast` | ✅ Morto: `test_montar.py:169` |
+| F1 | `src/components/salario/ParteDoMes.tsx:86` | excesso `> 0` → `>= 0` (PLANO-22) | ✅ Morto: `parte-do-mes.test.tsx:58` |
+| F2 | `src/components/salario/CategoriaDoPlano.tsx:169` | desvio também com `deviation` nulo e realizado (PLANO-34) | ✅ Morto: `categoria-do-plano.test.tsx:149` |
+| F4 | `src/components/salario/PlanoDoMes.tsx:177` | `PlanoDoMes` ignora `without_forecast` na lista de categorias | ❌ Sobreviveu (173 de 173 passam) |
+| F5 | `src/components/salario/CategoriaDoPlano.tsx:156` | aviso da AD-058 com `>= 0` | ✅ Morto: `categoria-do-plano.test.tsx:166` |
+| F6 | `src/components/salario/ParteDoMes.tsx:127` | `SemParte` ignora `without_forecast` | ✅ Morto: `parte-do-mes.test.tsx:112`, `:126` |
+| F7 | `src/components/salario/ParteDoMes.tsx:129` | grupo some quando só há categorias sem previsto | ✅ Morto: `parte-do-mes.test.tsx:126` |
+
+**Sensor depth**: leve (10 mutações)
+**Result**: 9 de 10 mortos; sobreviveu F4 - FAIL ❌
+
+### Gates na árvore real
+
+- Backend: `python -m compileall -q -x venv .` sem erros; `makemigrations --check --dry-run` "No changes detected"; `python manage.py test --noinput` 1728 testes, OK (`tests.salario` 310, +2 sobre a iteração 1). A primeira rodada, em paralelo com o build e os testes do frontend, falhou só em `tests.importacao.test_desempenho` (limite de 30 s, arquivo fora do diff da feature); o módulo sozinho passou (3 OK) e a suíte completa rodada de novo, sem carga paralela, deu 1728 OK.
+- Frontend: `npx tsc --noEmit -p . --incremental false` sem erros; `npm test` 114 arquivos, 675 testes, OK; `npm run lint` 108 erros (193 problemas, 85 avisos), igual à base de 108; `npm run build` OK.
+
+### Gap aberto
+
+1. **Major - mutante F4 sobrevivente (PLANO-09, PLANO-35, resto do gap 3).** Nenhum teste confere que uma categoria só em `unassigned.without_forecast` aparece como opção no painel de padrões (`PadroesDeGasto`) e no formulário de gasto planejado (`GastoPlanejadoForm`) abertos pelo `PlanoDoMes`. Correção: em `tests/salario/plano-do-mes.test.tsx`, plano com `without_forecast` contendo uma categoria (ex.: Presentes), abrir "Incluir gasto planejado" e o painel de padrões e esperar a opção "Presentes" na lista de categorias.
+
+Minors sem bloqueio: `excess: null` em `plano-do-mes.test.tsx:65`; a Rota editada para zero na tela de Rotas fica até a próxima aplicação, sem registro na spec.
+
+### Requirement Traceability Update (iteração 2)
+
+| Requirement | Previous Status | New Status |
+| ----------- | --------------- | ---------- |
+| PLANO-13, PLANO-22, PLANO-34 | ❌ Needs Fix | ✅ Verified |
+| PLANO-04 | ❌ Needs Fix | ✅ Verified (o grupo "Sem parte" mostra as sem previsto para receberem parte: `parte-do-mes.test.tsx:126`; backend `test_montar.py:169`) |
+| PLANO-09, PLANO-35 | ❌ Needs Fix | ❌ Needs Fix (F4) |
+
+**Next steps**: teste de F4 em `plano-do-mes.test.tsx` e iteração 3 do Verifier.
+
+---
+
+## Iteração 1 (histórico)
+
+### Diff ranges (iteração 1)
 
 | Repo | Branch | Range | Commits |
 | ---- | ------ | ----- | ------- |
 | fluxar-backend | `feat/planejamento-das-partes` | `docs/spec-planejamento-das-partes..feat/planejamento-das-partes` (HEAD `1b8b2c5`) | 14 (`6efdd9a` a `1b8b2c5`; código em `6efdd9a`, `f252f5d`, `00bc7ec`, `fdabb37`, `cb16cd1`, `2a5691d`, `f445452`, `64bafa5`, `d510157`, `2c12881`, `5b43ff7`, `6b4da6c`) |
 | fluxar-frontend | `feat/planejamento-das-partes` | `development..feat/planejamento-das-partes` (HEAD `7bb9699`) | 7 (`ca2624a`, `17270e1`, `8bbdb93`, `93ebcb9`, `b9396cd`, `b337ddd`, `7bb9699`) |
 
-## Gate
+### Gate
 
 - Backend: `docker compose exec -T backend python manage.py test tests.salario --noinput` → 308 testes, OK.
 - Frontend: `npx vitest run tests/salario` → 19 arquivos, 169 testes, OK.
 - Nenhum teste pulado; nenhuma asserção antiga enfraquecida (T2 manteve os testes de `tests/salario` sem mudança de asserção).
 
-## Task Completion
+### Task Completion
 
 | Task | Status | Notes |
 | ---- | ------ | ----- |
 | T1 a T12 (backend) | ✅ Done | commits `6efdd9a` a `6b4da6c` |
 | T13 a T19 (frontend) | ✅ Done | commits `ca2624a` a `7bb9699` |
 
-## Evidência por AC
+### Evidência por AC
 
 Backend em `tests/salario/` do `fluxar-backend`; frontend em `tests/salario/` do `fluxar-frontend` (marcado "FE").
 
@@ -102,7 +177,7 @@ Backend em `tests/salario/` do `fluxar-backend`; frontend em `tests/salario/` do
 
 **Status**: 37 de 37 ACs com evidência; 3 com mutante sobrevivente (PLANO-13, PLANO-22, PLANO-34); um defeito de interface fora das asserções (gap 3).
 
-## Edge Cases
+### Edge Cases
 
 - [x] Categoria desativada ou excluída sai do mapa, dos padrões e dos planos: `test_planejamento_modelos.py:68` (exclusão apaga padrão, mapa, ajuste e planejado), `test_montar.py:171` (desativada fora do plano), `test_padroes.py:103`.
 - [x] Subcategoria conta na principal: `test_padroes.py:65`, `test_realizado.py:68` (Feira em Mercado), `test_total_e_certos.py:123` (Aluguel em Casa).
@@ -113,7 +188,7 @@ Backend em `tests/salario/` do `fluxar-backend`; frontend em `tests/salario/` do
 - [x] Mês fora do atual e do seguinte: 400 "Só o mês atual e o seguinte podem ser planejados.": `test_api_plano_do_mes.py:188`, `test_api_aplicar_e_planejados.py:238` (previsto, aplicar, incluir e excluir planejado).
 - [x] Objeto de outro usuário responde como inexistente: `test_api_padroes.py:151` (404), `test_api_plano_do_mes.py:134`, `:147` (400 "Parte/Categoria não encontrada."), `test_api_aplicar_e_planejados.py:151`, `:221` (404), `test_ids_das_partes.py:99`.
 
-## Discrimination Sensor
+### Discrimination Sensor
 
 Scratch isolado: backend copiado para `/tmp/sensor` no container (sem `venv` e `.git`), banco de teste do test runner; frontend num `git worktree` temporário no scratchpad com junção de `node_modules`. `git status --porcelain` dos dois repositórios igual antes e depois (backend vazio; frontend só `?? AGENTS.md`).
 
@@ -131,7 +206,7 @@ Scratch isolado: backend copiado para `/tmp/sensor` no container (sem `venv` e `
 **Sensor depth**: leve (8 mutações)
 **Result**: 5 de 8 mortos; sobreviveram B2, F1 e F2 - FAIL ❌
 
-## Code Quality
+### Code Quality
 
 | Principle | Status |
 | --------- | ------ |
@@ -143,7 +218,7 @@ Scratch isolado: backend copiado para `/tmp/sensor` no container (sem `venv` e `
 | Every test maps to a spec requirement | ✅ |
 | Documented guidelines followed: `.specs/STATE.md` (AD-010, AD-019, AD-022, AD-041, AD-056, AD-058, AD-059) | ⚠️ AD-058 promete um aviso que não existe (gap 5) |
 
-## Gaps ranqueados
+### Gaps ranqueados
 
 1. **Major - mutante F1 sobrevivente (PLANO-22).** `ParteDoMes.tsx:86` decide o aviso por `excess > 0`, mas o teste `parte-do-mes.test.tsx:47` usa `excess: null` (fixture em `parte-do-mes.test.tsx:31`), enquanto o backend devolve `'0.00'` quando não há excesso (`salario/planejamento.py:339`). Com `>= 0`, toda parte sem excesso mostraria "O previsto passa desta parte em R$ 0,00." e nenhum teste quebra. Correção: fixture com `excess: "0.00"` e um teste "parte sem excesso não mostra o aviso" com o valor que a API devolve.
 2. **Major - mutante F2 sobrevivente (PLANO-34).** Nenhum teste do frontend renderiza uma categoria com realizado e `deviation: null`; `parte-do-mes.test.tsx:82` usa `categories: []`. Correção: em `categoria-do-plano.test.tsx`, categoria com `forecast: "0.00"`, `spent: "80.00"`, `deviation: null` mostra "Realizado" e nenhum "Desvio de".
@@ -155,7 +230,7 @@ Scratch isolado: backend copiado para `/tmp/sensor` no container (sem `venv` e `
 8. **Spec-precision - compra no cartão avulsa (PLANO-20).** O Problem Statement lista "compras no cartão" entre os certos; a PLANO-20 exige recorrente, parcela ou pendente. A implementação deixa fora a compra avulsa efetivada (`salario/planejamento.py:196`); como as compras ficam pendentes até a fatura ser paga (`accounts/faturas.py:248`), a compra avulsa conta até o pagamento e sai depois, o que muda o previsto de um mês passado. Registrar a regra na spec.
 9. **Spec-precision - decisões de API não escritas na spec.** Aplicar sem plano de divisão responde 400 com `detail` (`test_api_aplicar_e_planejados.py:102`); `DELETE` de padrão inexistente responde 200; as escritas devolvem o plano do mês em vez de 204. São coerentes com o resto da API, mas só estão no código; registrar no design.
 
-## Interpretações dos autores avaliadas
+### Interpretações dos autores avaliadas
 
 - **PLANO-30/27 (Rota que vai a zero):** aceita. No rascunho só a categoria com ajuste zero perde a Rota, o que protege as Rotas manuais (PLANO-27); no aplicado, a Rota é o previsto (AD-058), então limite zero exclui na reaplicação. A Rota manual de categoria sem previsto vira previsto depois de aplicar e aparece em "Sem parte"; isso decorre da AD-058 e não contraria a PLANO-27, porque a Rota não muda. Ver a ressalva da tela de Rotas no gap 5.
 - **PLANO-20/21 (cartão):** aceita como leitura literal da PLANO-20, com a imprecisão do gap 8.
@@ -163,7 +238,7 @@ Scratch isolado: backend copiado para `/tmp/sensor` no container (sem `venv` e `
 - **API (400 sem plano, DELETE 200, escritas devolvem o plano):** aceitas, com o gap 9.
 - **Aviso de certos acima do previsto (AD-058):** a spec não exige; o desencontro é entre a AD-058 e o código (gap 5).
 
-## Requirement Traceability Update
+### Requirement Traceability Update
 
 | Requirement | Previous Status | New Status |
 | ----------- | --------------- | ---------- |
@@ -171,7 +246,7 @@ Scratch isolado: backend copiado para `/tmp/sensor` no container (sem `venv` e `
 | PLANO-13, PLANO-22, PLANO-34 | Implementing | ❌ Needs Fix (mutantes B2, F1, F2) |
 | PLANO-04, PLANO-09, PLANO-35 | Implementing | ❌ Needs Fix (gap 3) |
 
-## Summary
+### Summary
 
 **Overall**: ❌ Not Ready
 
