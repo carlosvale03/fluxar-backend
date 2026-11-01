@@ -10,18 +10,50 @@ Mapa de categorias nas partes (PLANO-01 a PLANO-04):
   nome da categoria, sem acento e sem caixa; senão, a primeira parte, na
   ordem do plano, com a referência da classe efetiva da categoria (AD-052,
   PLANO-03); senão, "Sem parte".
+
+Total do mês e certos (PLANO-15 a PLANO-17, PLANO-20, PLANO-21, PLANO-25):
+
+- Os meses planejáveis são o atual e o seguinte no calendário de Brasília
+  (AD-008); os anteriores ficam só para leitura.
+- O total do mês é a soma das receitas de salário (SALARIO-14) com
+  `report_date` no mês, efetivadas e pendentes; sem nenhuma, a média de
+  salário do histórico (SALARIO-53), como estimativa; sem histórico, o valor
+  esperado informado pelo usuário; sem ele, nenhum.
+- Os certos do mês são as despesas e as compras no cartão com `report_date`
+  no mês, efetivadas ou pendentes, de uma série recorrente, de um
+  parcelamento ou pendentes, sem os ajustes de saldo (REL-03), agrupados na
+  categoria principal, com a origem de cada um.
 """
 import logging
+from decimal import Decimal
 
+from django.db.models import Q
+from django.db.models.functions import Coalesce
+
+from accounts.faturas import mes_seguinte
 from core.texto import normalizar
+from reports import regras
 from transactions.classes import mapa_de_classes
+from transactions.models import Transaction
 
 from . import plano
 from .models import CategoriaNaParte, GestaoDoSalario
 from .padroes import categorias_principais
-from .referencias import referencia_da_classe
+from .referencias import historico, referencia_da_classe
 
 logger = logging.getLogger(__name__)
+
+ZERO = Decimal('0.00')
+
+# Origens do total do mês (PLANO-15 a PLANO-17)
+SALARIO = 'salario'
+ESTIMATIVA = 'estimativa'
+INFORMADO = 'informado'
+
+# Origens dos certos (PLANO-21)
+RECORRENTE = 'recurring'
+CARTAO_OU_PARCELA = 'card_or_installment'
+PENDENTE = 'pending'
 
 
 def sugestao_inicial(categoria, classe, partes):
@@ -66,3 +98,65 @@ def mover(usuario, categoria, parte):
     CategoriaNaParte.objects.update_or_create(gestao=gestao, categoria=categoria, defaults={'parte': parte})
     # Só ids (AD-019)
     logger.info('Categoria movida de parte usuario=%s categoria=%s', usuario.pk, categoria.pk)
+
+
+def meses_planejaveis():
+    """`[(ano, mes)]` do mês atual e do seguinte em Brasília (PLANO-25)."""
+    ano, mes = regras.mes_atual()
+    seguinte, ano_seguinte = mes_seguinte(mes, ano)
+    return [(ano, mes), (ano_seguinte, seguinte)]
+
+
+def total_do_mes(usuario, ano, mes, plano_do_mes=None, gestao=None):
+    """`(total, origem)` do mês; `(None, None)` sem salário, histórico nem valor esperado (PLANO-15 a PLANO-17)."""
+    inicio, fim = regras.limites_do_mes(ano, mes)
+    salarios = Transaction.objects.filter(
+        user=usuario, type='INCOME', status__in=['COMPLETED', 'PENDING'], is_balance_adjustment=False,
+        report_date__gte=inicio, report_date__lte=fim,
+        category_id__in=plano.categorias_de_salario(usuario, gestao),
+    )
+    if salarios.exists():
+        return regras.total(salarios), SALARIO
+    media = Decimal(historico(usuario)['salary_average'])
+    if media > 0:
+        return media, ESTIMATIVA
+    if plano_do_mes is not None and plano_do_mes.valor_esperado is not None:
+        return plano_do_mes.valor_esperado, INFORMADO
+    return None, None
+
+
+def origem_do_certo(transacao):
+    """A origem de um certo: recorrente, cartão ou parcela, ou pendente (PLANO-21)."""
+    if transacao.recurring_source_id is not None:
+        return RECORRENTE
+    if transacao.type == 'CREDIT_CARD' or transacao.is_installment or transacao.parent_transaction_id is not None:
+        return CARTAO_OU_PARCELA
+    return PENDENTE
+
+
+def certos(usuario, ano, mes):
+    """
+    `{id da categoria principal: [certo]}` do mês, cada certo com descrição,
+    data, valor (`Decimal`) e origem, pela data (PLANO-20, PLANO-21).
+    """
+    inicio, fim = regras.limites_do_mes(ano, mes)
+    transacoes = (
+        Transaction.objects.filter(
+            Q(recurring_source__isnull=False) | Q(is_installment=True) | Q(parent_transaction__isnull=False)
+            | Q(status='PENDING'),
+            user=usuario, type__in=['EXPENSE', 'CREDIT_CARD'], category__isnull=False,
+            report_date__gte=inicio, report_date__lte=fim, is_balance_adjustment=False,
+        )
+        .annotate(categoria_principal=Coalesce('category__parent_id', 'category_id'))
+        .order_by('report_date', 'created_at', 'pk')
+    )
+    resultado = {}
+    for transacao in transacoes:
+        resultado.setdefault(transacao.categoria_principal, []).append({
+            'id': str(transacao.pk),
+            'description': transacao.description,
+            'date': transacao.report_date.isoformat(),
+            'amount': transacao.amount,
+            'origin': origem_do_certo(transacao),
+        })
+    return resultado

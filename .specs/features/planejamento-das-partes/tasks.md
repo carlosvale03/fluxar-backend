@@ -197,8 +197,8 @@ T13 → T18 → T19
 
 **Done when**:
 
-- [ ] Testes: salário efetivado e pendente no mês somam (PLANO-15); sem salário, média do histórico com origem `estimativa` (PLANO-16); sem histórico, o `valor_esperado` com origem `informado`, e sem ele `None` (PLANO-17); recorrente, parcela de compra no cartão no mês dela e despesa pendente entram como certos com a origem certa, e despesa avulsa efetivada não (PLANO-20, PLANO-21); ajuste de saldo fica fora; `meses_planejaveis` em 31/12 devolve dezembro e janeiro do ano seguinte
-- [ ] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+- [x] Testes: salário efetivado e pendente no mês somam (PLANO-15); sem salário, média do histórico com origem `estimativa` (PLANO-16); sem histórico, o `valor_esperado` com origem `informado`, e sem ele `None` (PLANO-17); recorrente, parcela de compra no cartão no mês dela e despesa pendente entram como certos com a origem certa, e despesa avulsa efetivada não (PLANO-20, PLANO-21); ajuste de saldo fica fora; `meses_planejaveis` em 31/12 devolve dezembro e janeiro do ano seguinte
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
 
 **Tests**: integration
 **Gate**: quick
