@@ -241,13 +241,13 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | -------------- | ----- | ----- | ------ |
 | PMES-01 | P1: Salário do mês escolhido pelo usuário | - | Pending |
 | PMES-02 | P1: Salário do mês escolhido pelo usuário | - | Pending |
-| PMES-03 | P1: Salário do mês escolhido pelo usuário | - | Pending |
-| PMES-04 | P1: Salário do mês escolhido pelo usuário | - | Pending |
+| PMES-03 | P1: Salário do mês escolhido pelo usuário | T1 | Implementing |
+| PMES-04 | P1: Salário do mês escolhido pelo usuário | T1 | Implementing |
 | PMES-05 | P1: Salário do mês escolhido pelo usuário | - | Pending |
 | PMES-06 | P1: Salário do mês escolhido pelo usuário | - | Pending |
 | PMES-07 | P1: Salário do mês escolhido pelo usuário | - | Pending |
 | PMES-08 | P1: Salário do mês escolhido pelo usuário | - | Pending |
-| PMES-09 | P1: Salário do mês escolhido pelo usuário | - | Pending |
+| PMES-09 | P1: Salário do mês escolhido pelo usuário | T1 | Implementing |
 | PMES-10 | P1: Salário do mês escolhido pelo usuário | - | Pending |
 | PMES-11 | P1: Salário do mês escolhido pelo usuário | - | Pending |
 | PMES-12 | P1: Salário do mês escolhido pelo usuário | - | Pending |
@@ -292,7 +292,7 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-51 | P2: Um valor de salário na Partilha | - | Pending |
 | PMES-52 | P2: Um valor de salário na Partilha | - | Pending |
 
-**Coverage:** 52 total, 0 mapped to tasks, 52 unmapped ⚠️
+**Coverage:** 52 total, 3 mapped to tasks, 49 unmapped ⚠️
 
 ---
 

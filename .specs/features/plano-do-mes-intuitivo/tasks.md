@@ -119,13 +119,13 @@ T23 → T24
 
 **Done when**:
 
-- [ ] Migração gerada; `makemigrations --check` limpo
-- [ ] Testes cobrem quatro comportamentos:
+- [x] Migração gerada; `makemigrations --check` limpo
+- [x] Testes cobrem quatro comportamentos:
   - a mesma transação não entra em dois `PlanoDoMes`;
   - excluir a transação apaga a `EntradaDoMes`;
   - excluir o `PlanoDoMes` apaga as entradas sem tocar nas transações;
   - a limpeza dos dados apaga as entradas.
-- [ ] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
 
 **Tests**: integration
 **Gate**: quick

@@ -16,6 +16,8 @@ Gestão do salário (AD-026, AD-053).
 - `PlanoDoMes`, `PrevistoAjustado` e `GastoPlanejado`: o plano de um mês, o
   ajuste do previsto no rascunho e os gastos só daquele mês (PLANO-14 a
   PLANO-37, AD-058).
+- `EntradaDoMes`: cada receita escolhida para formar o total de um mês
+  (PMES-03, PMES-04, AD-060).
 
 As transações geradas levam o id da divisão em
 `Transaction.divisao_do_salario`, um UUID sem FK, para não criar dependência
@@ -54,6 +56,8 @@ class GestaoDoSalario(models.Model):
     categorias = models.ManyToManyField('transactions.Category', blank=True, related_name='+')
     categorias_configuradas = models.BooleanField(default=False)
     plano_salvo = models.BooleanField(default=False)
+    # "Fazer depois" ou a conclusão do assistente do plano do mês (PMES-40, PMES-44)
+    assistente_concluido_em = models.DateTimeField(null=True, blank=True)
     atualizada_em = models.DateTimeField(auto_now=True)
 
     def __str__(self):
@@ -211,13 +215,15 @@ class SugestaoRecusada(models.Model):
 class CategoriaNaParte(models.Model):
     """
     A parte escolhida para uma categoria principal de despesa (PLANO-01,
-    PLANO-04). `parte` nula é "Sem parte", escolhido pelo usuário ou deixado
-    pela exclusão da parte (PLANO-06). Sem linha, vale a sugestão inicial
-    (PLANO-02).
+    PLANO-04). `parte` nula é "Fora dos potes", escolhido pelo usuário ou
+    deixado pela exclusão da parte (PLANO-06). Sem linha, a categoria está
+    "A distribuir" (PMES-15, AD-061). `gravada_em` marca as categorias
+    criadas depois como novas (PMES-23).
     """
     gestao = models.ForeignKey(GestaoDoSalario, on_delete=models.CASCADE, related_name='categorias_nas_partes')
     categoria = models.ForeignKey('transactions.Category', on_delete=models.CASCADE, related_name='+')
     parte = models.ForeignKey(ParteDoPlano, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    gravada_em = models.DateTimeField(auto_now=True)
 
     class Meta:
         constraints = [
@@ -232,13 +238,16 @@ class CategoriaNaParte(models.Model):
 class PlanoDoMes(models.Model):
     """
     O plano de um mês (AD-058): `valor_esperado` é o total informado pelo
-    usuário quando não há salário nem histórico (PLANO-17), e `aplicado_em`
-    marca a passagem do rascunho para o aplicado, em que a Rota é o previsto.
+    usuário quando o mês não tem entradas (PMES-12), `entradas_confirmadas_em`
+    marca a passagem das entradas sugeridas para as confirmadas (AD-060), e
+    `aplicado_em` marca a passagem do rascunho para o aplicado, em que a Rota
+    é o previsto.
     """
     gestao = models.ForeignKey(GestaoDoSalario, on_delete=models.CASCADE, related_name='planos_do_mes')
     ano = models.PositiveIntegerField()
     mes = models.PositiveSmallIntegerField()
     valor_esperado = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    entradas_confirmadas_em = models.DateTimeField(null=True, blank=True)
     aplicado_em = models.DateTimeField(null=True, blank=True)
 
     class Meta:
@@ -279,3 +288,16 @@ class GastoPlanejado(models.Model):
 
     def __str__(self):
         return f'Gasto planejado {self.pk}'
+
+
+class EntradaDoMes(models.Model):
+    """
+    Uma receita escolhida para formar o total do mês (PMES-03). O `OneToOne`
+    deixa cada receita em um mês só (PMES-04), e a exclusão da receita a tira
+    da escolha (PMES-09). O valor é sempre o atual da transação (PMES-10).
+    """
+    plano = models.ForeignKey(PlanoDoMes, on_delete=models.CASCADE, related_name='entradas')
+    transacao = models.OneToOneField('transactions.Transaction', on_delete=models.CASCADE, related_name='entrada_do_mes')
+
+    def __str__(self):
+        return f'Entrada do mês {self.pk}'
