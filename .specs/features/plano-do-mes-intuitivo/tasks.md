@@ -205,15 +205,15 @@ T23 → T24
 
 **Done when**:
 
-- [ ] Testes do corpo, um para cada situação:
+- [x] Testes do corpo, um para cada situação:
   - entradas confirmadas: origem `entradas` com as entradas listadas;
   - só sugestão: origem `sugestao`;
   - sem entradas e com valor esperado: origem `informado`;
   - sem nada: total nulo;
   - a média vem em `salary_average` e nunca vira o total;
   - `expected_ignored` é verdadeiro com valor esperado e entradas.
-- [ ] Os testes de `test_total_e_certos.py` que cobriam PLANO-15 e PLANO-16 passam a cobrir a regra nova, com o motivo no commit; nenhum outro teste é removido
-- [ ] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+- [x] Os testes de `test_total_e_certos.py` que cobriam PLANO-15 e PLANO-16 passam a cobrir a regra nova, com o motivo no commit; nenhum outro teste é removido
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
 
 **Tests**: integration
 **Gate**: quick

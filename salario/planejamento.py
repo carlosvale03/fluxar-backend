@@ -11,14 +11,14 @@ Mapa de categorias nas partes (PLANO-01 a PLANO-04):
   ordem do plano, com a referência da classe efetiva da categoria (AD-052,
   PLANO-03); senão, "Sem parte".
 
-Total do mês e certos (PLANO-15 a PLANO-17, PLANO-20, PLANO-21, PLANO-25):
+Total do mês e certos (PLANO-20, PLANO-21, PLANO-25, PMES-07, PMES-12,
+PMES-13):
 
 - Os meses planejáveis são o atual e o seguinte no calendário de Brasília
   (AD-008); os anteriores ficam só para leitura.
-- O total do mês é a soma das receitas de salário (SALARIO-14) com
-  `report_date` no mês, efetivadas e pendentes; sem nenhuma, a média de
-  salário do histórico (SALARIO-53), como estimativa; sem histórico, o valor
-  esperado informado pelo usuário; sem ele, nenhum.
+- O total do mês vem das entradas (`entradas.total`, AD-060): as escolhidas,
+  as sugeridas ou o valor esperado. A média de salário do histórico
+  (SALARIO-53) vai ao lado como dica e nunca vira o total (PMES-13).
 - Os certos do mês são as despesas e as compras no cartão com `report_date`
   no mês, efetivadas ou pendentes, de uma série recorrente, de um
   parcelamento ou pendentes, sem os ajustes de saldo (REL-03), agrupados na
@@ -85,7 +85,7 @@ from reports import regras
 from transactions.classes import mapa_de_classes
 from transactions.models import Transaction
 
-from . import plano
+from . import entradas, plano
 from .calculo import dividir
 from .models import CategoriaNaParte, GastoPlanejado, GestaoDoSalario, PadraoDeGasto, PlanoDoMes, PrevistoAjustado
 from .padroes import categorias_principais
@@ -95,11 +95,6 @@ logger = logging.getLogger(__name__)
 
 ZERO = Decimal('0.00')
 CEM = Decimal('100')
-
-# Origens do total do mês (PLANO-15 a PLANO-17)
-SALARIO = 'salario'
-ESTIMATIVA = 'estimativa'
-INFORMADO = 'informado'
 
 # Origens dos certos (PLANO-21)
 RECORRENTE = 'recurring'
@@ -158,22 +153,12 @@ def meses_planejaveis():
     return [(ano, mes), (ano_seguinte, seguinte)]
 
 
-def total_do_mes(usuario, ano, mes, plano_do_mes=None, gestao=None):
-    """`(total, origem)` do mês; `(None, None)` sem salário, histórico nem valor esperado (PLANO-15 a PLANO-17)."""
-    inicio, fim = regras.limites_do_mes(ano, mes)
-    salarios = Transaction.objects.filter(
-        user=usuario, type='INCOME', status__in=['COMPLETED', 'PENDING'], is_balance_adjustment=False,
-        report_date__gte=inicio, report_date__lte=fim,
-        category_id__in=plano.categorias_de_salario(usuario, gestao),
-    )
-    if salarios.exists():
-        return regras.total(salarios), SALARIO
-    media = Decimal(historico(usuario)['salary_average'])
-    if media > 0:
-        return media, ESTIMATIVA
-    if plano_do_mes is not None and plano_do_mes.valor_esperado is not None:
-        return plano_do_mes.valor_esperado, INFORMADO
-    return None, None
+def total_do_mes(usuario, ano, mes, plano_do_mes=None):
+    """
+    `(total, origem, entradas)` do mês pelas entradas escolhidas, sugeridas
+    ou pelo valor esperado; `(None, None, [])` sem nenhum (AD-060).
+    """
+    return entradas.total(usuario, ano, mes, plano_do_mes)
 
 
 def origem_do_certo(transacao):
@@ -313,7 +298,7 @@ def montar(usuario, ano, mes):
     if plano_do_mes is not None and plano_do_mes.aplicado_em is not None:
         corpo['applied'] = True
         corpo['applied_at'] = plano_do_mes.aplicado_em.isoformat()
-    total, origem = total_do_mes(usuario, ano, mes, plano_do_mes, gestao)
+    total, origem, do_total = total_do_mes(usuario, ano, mes, plano_do_mes)
     valores = {}
     if total is not None:
         valores = {item.parte.pk: item.valor for item in dividir(total, partes).itens}
@@ -342,14 +327,22 @@ def montar(usuario, ano, mes):
         })
     sem_parte = [linha for linha in linhas if linha['parte'] is None and linha['previsto'] > 0]
     previsto_sem_parte = sum((linha['previsto'] for linha in sem_parte), ZERO)
+    esperado = (
+        dinheiro(plano_do_mes.valor_esperado)
+        if plano_do_mes is not None and plano_do_mes.valor_esperado is not None else None
+    )
     return {
         **corpo,
         'total': dinheiro(total) if total is not None else None,
         'total_origin': origem,
-        'expected_amount': (
-            dinheiro(plano_do_mes.valor_esperado)
-            if plano_do_mes is not None and plano_do_mes.valor_esperado is not None else None
-        ),
+        # As entradas que formam o total (PMES-07, PMES-08)
+        'incomes': [entradas.entrada_em_json(t) for t in do_total],
+        'incomes_confirmed': origem == entradas.ENTRADAS,
+        # Só dica, nunca o total (PMES-13)
+        'salary_average': historico(usuario)['salary_average'],
+        'expected_amount': esperado,
+        # O valor esperado deixa de contar quando o mês tem entradas (PMES-12)
+        'expected_ignored': esperado is not None and origem == entradas.ENTRADAS,
         'parts': corpo_das_partes,
         'unassigned': {
             'forecast_total': dinheiro(previsto_sem_parte),
@@ -402,7 +395,7 @@ def _plano_do_mes_travado(usuario, ano, mes):
 
 @transaction.atomic
 def informar_valor_esperado(usuario, ano, mes, valor):
-    """Grava o valor esperado do mês, o total quando não há salário nem histórico (PLANO-17)."""
+    """Grava o valor esperado do mês, o total quando o mês não tem entradas (PLANO-17, PMES-12)."""
     plano_do_mes = _plano_do_mes_travado(usuario, ano, mes)
     plano_do_mes.valor_esperado = valor
     plano_do_mes.save(update_fields=['valor_esperado'])

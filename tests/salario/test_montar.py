@@ -61,7 +61,7 @@ class SeisPotesTests(MontarTestCase):
         corpo = self.montar()
 
         self.assertTrue(corpo['has_plan'])
-        self.assertEqual((corpo['total'], corpo['total_origin']), ('4000.00', 'salario'))
+        self.assertEqual((corpo['total'], corpo['total_origin']), ('4000.00', 'sugestao'))
         self.assertEqual(
             [(p['name'], p['amount']) for p in corpo['parts']],
             [

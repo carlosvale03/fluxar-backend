@@ -1,6 +1,8 @@
 """
-Total do mês, certos e meses planejáveis (PLANO-15 a PLANO-17, PLANO-20,
-PLANO-21, PLANO-25 e o Edge Case do ajuste de saldo).
+Total do mês, certos e meses planejáveis (PLANO-17, PLANO-20, PLANO-21,
+PLANO-25, PMES-03, PMES-05, PMES-07, PMES-12, PMES-13 e o Edge Case do ajuste
+de saldo). PLANO-15 e PLANO-16 foram substituídos pelas entradas do mês
+(AD-060).
 
 Hoje é 15/11/2026, salvo onde o teste muda o relógio.
 """
@@ -9,7 +11,7 @@ from decimal import Decimal
 from unittest import mock
 
 from accounts.models import CreditCard
-from salario import planejamento
+from salario import entradas, planejamento
 from salario.models import GestaoDoSalario, PlanoDoMes
 from transactions.models import Category, RecurringTransaction
 
@@ -27,53 +29,62 @@ class PlanejamentoTestCase(SalarioTestCase):
 
 class TotalDoMesTests(PlanejamentoTestCase):
 
-    # PLANO-15 --------------------------------------------------------------
+    # PMES-05, PMES-07 (substituem PLANO-15, AD-060) -------------------------
 
-    def test_salario_efetivado_e_pendente_do_mes_somam(self):
+    def test_sem_entradas_escolhidas_os_salarios_efetivados_e_pendentes_do_mes_sao_sugeridos(self):
         receita(self.a, '3000.00', date(2026, 11, 5))
         receita(self.a, '1500.00', date(2026, 11, 20), status='PENDING')
-        # Fora: outro mês, receita que não é salário e salário de outro usuário
+        # Fora: antes dos 7 últimos dias de outubro, receita que não é salário e salário de outro usuário
         receita(self.a, '9000.00', date(2026, 10, 5))
         premio = Category.objects.get(user=self.a.usuario, name='Prêmio')
         receita(self.a, '700.00', date(2026, 11, 8), categoria=premio)
         receita(self.b, '5000.00', date(2026, 11, 5))
 
-        total = planejamento.total_do_mes(self.a.usuario, 2026, 11)
+        total, origem, _ = planejamento.total_do_mes(self.a.usuario, 2026, 11)
 
-        self.assertEqual(total, (Decimal('4500.00'), 'salario'))
+        self.assertEqual((total, origem), (Decimal('4500.00'), 'sugestao'))
 
     def test_ajuste_de_saldo_nao_entra_no_total(self):
         receita(self.a, '3000.00', date(2026, 11, 5))
         receita(self.a, '800.00', date(2026, 11, 6), is_balance_adjustment=True)
 
-        self.assertEqual(planejamento.total_do_mes(self.a.usuario, 2026, 11), (Decimal('3000.00'), 'salario'))
+        self.assertEqual(planejamento.total_do_mes(self.a.usuario, 2026, 11)[:2], (Decimal('3000.00'), 'sugestao'))
 
-    # PLANO-16 --------------------------------------------------------------
+    # PMES-03 ---------------------------------------------------------------
 
-    def test_sem_salario_no_mes_usa_a_media_do_historico_como_estimativa(self):
+    def test_com_entradas_escolhidas_o_total_e_a_soma_delas(self):
+        bolsa = receita(self.a, '4000.00', date(2026, 10, 30))
+        receita(self.a, '3000.00', date(2026, 11, 5))
+        entradas.confirmar(self.a.usuario, 2026, 11, [bolsa])
+
+        self.assertEqual(
+            planejamento.total_do_mes(self.a.usuario, 2026, 11), (Decimal('4000.00'), 'entradas', [bolsa]),
+        )
+
+    # PMES-13 (substitui PLANO-16, AD-060) ------------------------------------
+
+    def test_sem_salario_no_mes_a_media_do_historico_nao_vira_o_total(self):
         receita(self.a, '3000.00', date(2026, 8, 5))
         receita(self.a, '3000.00', date(2026, 9, 5))
         receita(self.a, '3600.00', date(2026, 10, 5))
 
-        total = planejamento.total_do_mes(self.a.usuario, 2026, 11)
+        self.assertEqual(planejamento.total_do_mes(self.a.usuario, 2026, 11), (None, None, []))
 
-        self.assertEqual(total, (Decimal('3200.00'), 'estimativa'))
-
-    def test_o_mes_seguinte_sem_salario_tambem_usa_a_estimativa(self):
+    def test_o_mes_seguinte_sem_salario_tambem_fica_sem_total(self):
         receita(self.a, '3000.00', date(2026, 10, 5))
         receita(self.a, '3100.00', date(2026, 11, 5))
 
-        self.assertEqual(planejamento.total_do_mes(self.a.usuario, 2026, 12), (Decimal('3000.00'), 'estimativa'))
+        self.assertEqual(planejamento.total_do_mes(self.a.usuario, 2026, 12), (None, None, []))
 
-    # PLANO-17 --------------------------------------------------------------
+    # PLANO-17, PMES-12 -------------------------------------------------------
 
-    def test_sem_salario_nem_historico_usa_o_valor_esperado(self):
+    def test_sem_entradas_usa_o_valor_esperado(self):
         gestao = GestaoDoSalario.objects.create(user=self.a.usuario)
         plano_do_mes = PlanoDoMes.objects.create(gestao=gestao, ano=2026, mes=11, valor_esperado=Decimal('2500.00'))
 
         total = planejamento.total_do_mes(self.a.usuario, 2026, 11, plano_do_mes)
 
-        self.assertEqual(total, (Decimal('2500.00'), 'informado'))
+        self.assertEqual(total, (Decimal('2500.00'), 'informado', []))
 
     def test_historico_so_de_despesas_tambem_pede_o_valor_esperado(self):
         despesa(self.a, '300.00', date(2026, 10, 5), categoria(self.a, 'Mercado'))
@@ -81,11 +92,11 @@ class TotalDoMesTests(PlanejamentoTestCase):
         plano_do_mes = PlanoDoMes.objects.create(gestao=gestao, ano=2026, mes=11, valor_esperado=Decimal('2500.00'))
 
         self.assertEqual(
-            planejamento.total_do_mes(self.a.usuario, 2026, 11, plano_do_mes), (Decimal('2500.00'), 'informado'),
+            planejamento.total_do_mes(self.a.usuario, 2026, 11, plano_do_mes), (Decimal('2500.00'), 'informado', []),
         )
 
-    def test_sem_salario_historico_nem_valor_esperado_nao_ha_total(self):
-        self.assertEqual(planejamento.total_do_mes(self.a.usuario, 2026, 11), (None, None))
+    def test_sem_entradas_sugestao_nem_valor_esperado_nao_ha_total(self):
+        self.assertEqual(planejamento.total_do_mes(self.a.usuario, 2026, 11), (None, None, []))
 
 
 class CertosTests(PlanejamentoTestCase):

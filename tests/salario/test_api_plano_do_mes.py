@@ -64,7 +64,7 @@ class LeituraTests(ApiPlanoDoMesTestCase):
         corpo = self.plano(year=2026, month=11)
 
         self.assertEqual((corpo['year'], corpo['month'], corpo['editable']), (2026, 11, True))
-        self.assertEqual((corpo['total'], corpo['total_origin']), ('4000.00', 'salario'))
+        self.assertEqual((corpo['total'], corpo['total_origin']), ('4000.00', 'sugestao'))
         essenciais = self.parte_por_nome(corpo, 'Essenciais')
         self.assertEqual(
             (essenciais['amount'], essenciais['forecast_total'], essenciais['free']), ('2000.00', '400.00', '1600.00'),
