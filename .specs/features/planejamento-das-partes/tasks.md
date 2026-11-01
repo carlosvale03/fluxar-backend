@@ -97,9 +97,9 @@ T13 → T18 → T19
 
 **Done when**:
 
-- [ ] Migração gerada; `makemigrations --check` limpo
-- [ ] Testes: a mesma categoria não entra duas vezes no mapa da mesma gestão; excluir uma parte deixa a linha do mapa com `parte` nula; excluir a categoria apaga padrão, linha do mapa, ajuste e gasto planejado; a limpeza dos dados apaga os modelos novos
-- [ ] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
+- [x] Migração gerada; `makemigrations --check` limpo
+- [x] Testes: a mesma categoria não entra duas vezes no mapa da mesma gestão; excluir uma parte deixa a linha do mapa com `parte` nula; excluir a categoria apaga padrão, linha do mapa, ajuste e gasto planejado; a limpeza dos dados apaga os modelos novos
+- [x] Gate check passes: `docker compose exec -T backend python manage.py test tests.salario --noinput`
 
 **Tests**: integration
 **Gate**: quick

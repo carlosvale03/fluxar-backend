@@ -29,6 +29,8 @@ MODELOS_DO_USUARIO = (
     # O plano e as divisões do salário saem antes das transações (SALARIO-17)
     ('salario.GestaoDoSalario', 'user'),
     ('salario.DivisaoDoSalario', 'user'),
+    ('salario.PadraoDeGasto', 'user'),
+    ('salario.SugestaoRecusada', 'user'),
     ('transactions.Transaction', 'user'),
     ('transactions.RecurringTransaction', 'user'),
     ('transactions.Category', 'user'),

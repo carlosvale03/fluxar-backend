@@ -9,6 +9,13 @@ Gestão do salário (AD-026, AD-053).
 - `ItemDaDivisao`: o que cada parte gerou na divisão.
 - `SaidaDescontada`: cada saída da conta do salário descontada de uma parte
   na divisão (AD-057).
+- `PadraoDeGasto` e `SugestaoRecusada`: o valor mensal de referência de uma
+  categoria e a recusa de uma sugestão (PLANO-07 a PLANO-12).
+- `CategoriaNaParte`: o mapa de categorias nas partes do plano (PLANO-01 a
+  PLANO-06).
+- `PlanoDoMes`, `PrevistoAjustado` e `GastoPlanejado`: o plano de um mês, o
+  ajuste do previsto no rascunho e os gastos só daquele mês (PLANO-14 a
+  PLANO-37, AD-058).
 
 As transações geradas levam o id da divisão em
 `Transaction.divisao_do_salario`, um UUID sem FK, para não criar dependência
@@ -161,3 +168,114 @@ class SaidaDescontada(models.Model):
 
     def __str__(self):
         return f'Saída descontada {self.pk}'
+
+
+class PadraoDeGasto(models.Model):
+    """
+    Quanto o usuário costuma gastar por mês numa categoria principal de
+    despesa (PLANO-09). O app nunca muda o valor sozinho; só mostra a média
+    ao lado (PLANO-11).
+    """
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='padroes_de_gasto')
+    categoria = models.ForeignKey('transactions.Category', on_delete=models.CASCADE, related_name='+')
+    valor = models.DecimalField(max_digits=12, decimal_places=2)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'categoria'], name='padrao_de_gasto_unico_por_categoria'),
+        ]
+
+    def __str__(self):
+        return f'Padrão de gasto {self.pk}'
+
+
+class SugestaoRecusada(models.Model):
+    """
+    Uma sugestão de padrão recusada, com a média do momento: a categoria volta
+    a ser sugerida quando a média muda mais de 20% (PLANO-12).
+    """
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    categoria = models.ForeignKey('transactions.Category', on_delete=models.CASCADE, related_name='+')
+    media_na_recusa = models.DecimalField(max_digits=12, decimal_places=2)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'categoria'], name='sugestao_recusada_unica_por_categoria'),
+        ]
+
+    def __str__(self):
+        return f'Sugestão recusada {self.pk}'
+
+
+class CategoriaNaParte(models.Model):
+    """
+    A parte escolhida para uma categoria principal de despesa (PLANO-01,
+    PLANO-04). `parte` nula é "Sem parte", escolhido pelo usuário ou deixado
+    pela exclusão da parte (PLANO-06). Sem linha, vale a sugestão inicial
+    (PLANO-02).
+    """
+    gestao = models.ForeignKey(GestaoDoSalario, on_delete=models.CASCADE, related_name='categorias_nas_partes')
+    categoria = models.ForeignKey('transactions.Category', on_delete=models.CASCADE, related_name='+')
+    parte = models.ForeignKey(ParteDoPlano, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+
+    class Meta:
+        constraints = [
+            # No máximo uma parte por categoria (PLANO-01)
+            models.UniqueConstraint(fields=['gestao', 'categoria'], name='categoria_em_uma_parte_so'),
+        ]
+
+    def __str__(self):
+        return f'Categoria na parte {self.pk}'
+
+
+class PlanoDoMes(models.Model):
+    """
+    O plano de um mês (AD-058): `valor_esperado` é o total informado pelo
+    usuário quando não há salário nem histórico (PLANO-17), e `aplicado_em`
+    marca a passagem do rascunho para o aplicado, em que a Rota é o previsto.
+    """
+    gestao = models.ForeignKey(GestaoDoSalario, on_delete=models.CASCADE, related_name='planos_do_mes')
+    ano = models.PositiveIntegerField()
+    mes = models.PositiveSmallIntegerField()
+    valor_esperado = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    aplicado_em = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['gestao', 'ano', 'mes'], name='plano_do_mes_unico'),
+        ]
+
+    def __str__(self):
+        return f'Plano do mês {self.pk}'
+
+
+class PrevistoAjustado(models.Model):
+    """O previsto final de uma categoria no rascunho de um mês (PLANO-24)."""
+    plano = models.ForeignKey(PlanoDoMes, on_delete=models.CASCADE, related_name='ajustes')
+    categoria = models.ForeignKey('transactions.Category', on_delete=models.CASCADE, related_name='+')
+    valor = models.DecimalField(max_digits=12, decimal_places=2)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['plano', 'categoria'], name='previsto_ajustado_unico_por_categoria'),
+        ]
+
+    def __str__(self):
+        return f'Previsto ajustado {self.pk}'
+
+
+class GastoPlanejado(models.Model):
+    """Um gasto que só acontece naquele mês, somado ao previsto da categoria (PLANO-35)."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    plano = models.ForeignKey(PlanoDoMes, on_delete=models.CASCADE, related_name='planejados')
+    descricao = models.CharField(max_length=120)
+    categoria = models.ForeignKey('transactions.Category', on_delete=models.CASCADE, related_name='+')
+    valor = models.DecimalField(max_digits=12, decimal_places=2)
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['criado_em', 'pk']
+
+    def __str__(self):
+        return f'Gasto planejado {self.pk}'

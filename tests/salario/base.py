@@ -69,6 +69,19 @@ def receita(d, valor='3000.00', data=date(2026, 10, 5), categoria=None, status='
     )
 
 
+def categoria(d, nome, mae=None, classe=None, tipo='EXPENSE', **extra):
+    """Uma categoria do usuário `d`, de despesa por padrão."""
+    return Category.objects.create(user=d.usuario, name=nome, type=tipo, parent=mae, classe=classe, **extra)
+
+
+def despesa(d, valor, data, categoria=None, status='COMPLETED', tipo='EXPENSE', **extra):
+    """Uma despesa do usuário `d` na conta corrente, com a `report_date` mantida pelo `save()`."""
+    return Transaction.objects.create(
+        user=d.usuario, type=tipo, status=status, account=d.conta, category=categoria,
+        description=extra.pop('description', 'Despesa'), amount=Decimal(valor), date=data, **extra,
+    )
+
+
 def parte(nome, regra, valor, destino=None, account=None, goal=None, reference=''):
     """O corpo de uma parte do plano na API."""
     return {
