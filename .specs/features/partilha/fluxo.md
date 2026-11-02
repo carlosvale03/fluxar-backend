@@ -1,6 +1,10 @@
 # Partilha: o fluxo do mês
 
-Documento único da página Partilha (`/salario`). Substitui as specs `gestao-do-salario`, `planejamento-das-partes` e `plano-do-mes-intuitivo`, que diziam coisas diferentes sobre a mesma página. As decisões de projeto continuam no `STATE.md` (AD-053 a AD-064). O visual segue a seção 7.1 do `DESIGN.md` do frontend.
+Este é o documento único da página Partilha (`/salario`). Ele substitui as specs `gestao-do-salario`, `planejamento-das-partes` e `plano-do-mes-intuitivo`, que diziam coisas diferentes sobre a mesma página. As decisões de projeto continuam no `STATE.md` (AD-053 a AD-066). O visual segue a seção 7.1 do `DESIGN.md` do frontend.
+
+## A ideia
+
+O usuário monta uma vez e repete todo mês. Ele diz uma vez quais categorias e quais contas são de cada pote. A partir disso, o mês seguinte começa do mesmo ponto: as entradas sugeridas, os potes com as categorias, as Rotas e as transferências para as contas certas. Tudo pode ser mudado a qualquer momento e vale dali em diante.
 
 ## A linha
 
@@ -8,53 +12,79 @@ A página é um caminho só, de cima para baixo, para um mês: **Plano → Entra
 
 ### 1. Plano
 
-- O modelo de divisão (seis potes, 50/30/20, pague-se primeiro ou personalizado), com os potes na ordem, a regra de cada um (percentual ou valor fixo) e a conta ou meta de destino.
+- Aqui fica o modelo de divisão (seis potes, 50/30/20, pague-se primeiro ou personalizado), com os potes na ordem e a regra de cada um (percentual ou valor fixo).
+- **Contas do pote (AD-066).** Cada pote tem uma ou mais contas, onde o dinheiro dele fica, ou uma meta. A primeira conta recebe as transferências. As outras são contas que também guardam o dinheiro do pote. Por exemplo, Necessidades fica com Banco Inter e Conta do vale alimentação, e as transferências vão para o Banco Inter. Uma conta pertence a um pote só. Pote sem conta deixa o dinheiro na conta onde a entrada caiu, e a tela diz qual é essa conta.
 - Cada pote tem a explicação dele, a mesma do "Como funciona" do modelo.
-- Editar o plano e trocar de modelo acontecem aqui. Trocar de modelo avisa que as categorias voltam para "A distribuir".
+- Editar o plano, as contas dos potes e trocar de modelo acontecem aqui. Trocar de modelo avisa que as categorias voltam para "A distribuir".
 - Na primeira vez, sem plano salvo, esta etapa é a escolha do modelo, e as outras ficam pendentes.
 
 ### 2. Entradas
 
-- O usuário escolhe as receitas que pagam o mês. A janela vai do dia 1 do mês anterior ao fim do mês, e uma receita conta para um mês só. A soma delas é o salário do mês (AD-060).
+- O usuário escolhe as receitas que pagam o mês. A janela vai do dia 1 do mês anterior ao fim do mês, e uma receita conta para um mês só (AD-060).
 - Sem nenhuma escolha, o sistema sugere: as receitas das categorias de salário do mês e dos últimos 7 dias do mês anterior ou, se o mês anterior foi confirmado, as receitas que repetem as dele. A sugestão aparece como sugestão até ser confirmada.
+- **Destino de cada entrada (AD-066).** Cada entrada tem um destino:
+  - "Dividir entre os potes": é o padrão.
+  - "Tudo para {pote}": a entrada inteira vai para um pote só. Exemplo: o vale alimentação, todo para Necessidades.
+  - **Sugestão do destino:** é o destino da entrada da mesma categoria e conta no mês anterior; sem ela, "Tudo para" o pote dono da conta da entrada, quando a conta é de um pote; sem nada disso, dividir.
+- O salário do mês é a soma das entradas. Só as entradas "Dividir" passam pelas regras do plano; as "Tudo para" somam inteiras no pote delas.
+- Cada entrada mostra o estado do dinheiro dela:
+  - "Dividida em dd/mm";
+  - "A dividir";
+  - "Já está em {pote}": entrada "Tudo para" um pote que caiu numa conta desse pote, e por isso não precisa de transferência.
 - Sem receita nenhuma, o usuário pode informar um valor esperado. A média dos últimos meses é só uma dica.
-- Cada entrada mostra se o dinheiro dela já foi dividido entre as contas dos potes ("Dividida em dd/mm") ou não ("A dividir").
-- As categorias que contam como salário (para a sugestão) se ajustam aqui, num link "Categorias de salário".
-- O fluxo do salário mostra as entradas se dividindo nos potes.
+- As categorias que contam como salário (para a sugestão) se ajustam aqui, em "Categorias de salário".
+- O fluxo do salário mostra as entradas indo para os potes: as "Dividir" se dividem pelas regras e as "Tudo para" vão direto ao pote.
 
 ### 3. Potes
 
-- Cada pote mostra o valor dele no mês (as regras do plano sobre o salário do mês: fixos primeiro, percentuais sobre o resto, AD-056), o previsto das categorias, o que já saiu no mês e o livre.
-- A explicação do pote fica à mão, como no Plano.
-- As categorias ficam dentro dos potes. Categoria sem escolha fica em "A distribuir" e não conta em nenhum pote; "Aceitar sugestões" resolve em um clique. "Fora dos potes" é escolha do usuário (AD-061). A escolha vale para todos os meses.
+- Cada pote mostra o valor dele no mês, as contas dele, o previsto das categorias, o que já saiu no mês, o livre e quanto do dinheiro dele já chegou às contas dele: "R$ X já transferidos de R$ Y". O valor é o das regras sobre as entradas "Dividir", com os fixos primeiro e os percentuais sobre o resto (AD-056), mais as entradas "Tudo para" ele.
+- **Pote de guardar.** É o pote que não tem categorias de gasto, como Liberdade financeira e Poupança. A linha dele diz para onde o dinheiro vai ("Guardado em Mercado Pago"), sem tratar a falta de categorias como pendência.
+- As categorias ficam dentro dos potes. Categoria sem escolha fica em "A distribuir" e não conta em nenhum pote; "Aceitar sugestões" resolve as que têm sugestão em um clique. "Fora dos potes" é escolha do usuário (AD-061). A escolha vale para todos os meses.
 - O previsto de cada categoria é recalculado a cada mês: a média dos 3 meses completos anteriores ou os gastos certos do mês, o que for maior, mais os gastos planejados. Editar o previsto vale só para aquele mês, e "Usar R$ X de {mês}" traz o limite da Rota do mês anterior (AD-063).
+- **Mês atípico (AD-066).** Quando o gasto de um dos 3 meses passa de 3 vezes a mediana dos três, esse mês fica fora da média, e a linha avisa: "Outubro ficou fora: gasto atípico (Moto R$ 23.223,00)". Exige que a mediana seja maior que zero.
 - O que já saiu aparece por categoria e por pote assim que houver gasto; antes disso, a linha mostra só o previsto.
+- "Médias de gasto" (antes "Padrões de gasto") mostra, só para consulta, a média de cada categoria, os meses e o pote.
 
 ### 4. Aplicação
 
 Duas ações, nesta ordem, cada uma com o estado dela:
 
-1. **Limites nas Rotas:** o previsto de cada categoria vira a Rota dela no mês, com a prévia "Vai criar N Rotas e atualizar M". Depois de aplicar, a Rota é o previsto (AD-058).
-2. **Dinheiro nos potes:** cada entrada "A dividir" tem "Dividir", que abre a revisão da divisão. A revisão transfere para a conta de cada pote o valor dele, descontando o que já saiu da entrada desde que ela caiu (AD-057). As divisões feitas ficam listadas, com "Desfazer" enquanto valer o prazo.
+1. **Limites nas Rotas:** o previsto de cada categoria que está num pote vira a Rota dela no mês, com a prévia "Vai criar N Rotas e atualizar M". Categoria em "A distribuir" ou "Fora dos potes" não vira Rota: é só sugestão. Depois de aplicar, a Rota é o previsto (AD-058).
+2. **Dinheiro nos potes:** cada entrada "A dividir" tem "Dividir", que abre a revisão.
+   - **Entrada "Dividir":** a revisão transfere para a primeira conta de cada pote o valor dele, descontando o que já saiu da entrada desde que ela caiu (AD-057, AD-065). Nada é transferido para o pote cuja conta é a própria conta da entrada.
+   - **Entrada "Tudo para" um pote, numa conta de outro dono:** a revisão transfere o valor inteiro, menos o que já saiu, para a primeira conta do pote.
+   - **Entrada já numa conta do pote:** não tem nada a dividir e aparece como "Já está em {pote}".
+   - As divisões feitas ficam listadas, com "Desfazer" enquanto valer o prazo.
+
+**A próxima ação** é o único botão dourado, na barra fixa, e segue a ordem das etapas: confirmar as entradas, depois distribuir as categorias ("Distribuir 19 categorias" leva à faixa "A distribuir"), aplicar nas Rotas e dividir cada entrada.
 
 ### O que já saiu da entrada (AD-065)
 
-A revisão conta só o que saiu da conta onde a entrada caiu, da data dela até hoje ou até o próximo salário nessa conta: despesas, compras no cartão pagas pela conta (pela data do pagamento), transferências e aportes. O dinheiro que já estava em outras contas nunca entra, e o total sempre fecha: o que já saiu mais o que será transferido é o valor da entrada.
+A revisão conta só o que saiu da conta onde a entrada caiu, da data dela até hoje ou até o próximo salário nessa conta: despesas, compras no cartão pagas pela conta (pela data do pagamento), transferências e aportes. O dinheiro que já estava em outras contas nunca entra. O total sempre fecha: o que já saiu mais o que será transferido é o valor da entrada.
 
-- **Cada saída pode ser repartida entre potes.** Por padrão ela vai inteira para um pote. Com "Repartir", o usuário divide em valores por pote (por exemplo, uma transferência de R$ 1.000: R$ 400 em Necessidades, R$ 200 em Diversão e R$ 400 em Liberdade financeira). A soma das partes não passa do valor da saída; o que não for repartido não é descontado.
-- **Sugestão:** a transferência vai para o pote cuja conta de destino é a conta que recebeu; a meta, para o pote da meta; a despesa e a compra no cartão, para o pote da categoria pelo mapa de categorias (AD-061) ou, sem mapa, pela classe.
-- **Ajuda para repartir, sem cálculo automático:** numa transferência para outra conta do usuário, a revisão mostra o que saiu dessa conta desde a transferência ("Na Nubank, depois de 03/11: Pagamento de fatura R$ 357,95"). O sistema não decide quanto daquilo veio da entrada: quem decide é o usuário.
-- Cada pote recebe na transferência o valor dele menos o que já saiu dele.
+- **Cada saída pode ser repartida entre potes.** Por padrão, ela vai inteira para um pote. Com "Repartir", o usuário divide em valores por pote. A soma das partes não passa do valor da saída, e o que não for repartido não é descontado.
+- **Sugestão:**
+  - a transferência vai para o pote dono da conta que recebeu;
+  - o aporte vai para o pote da meta;
+  - a despesa e a compra no cartão vão para o pote da categoria pelo mapa de categorias (AD-061) ou, sem mapa, pela classe.
+- **Ajuda para repartir, sem cálculo automático:** numa transferência para outra conta do usuário, a revisão mostra o que saiu dessa conta desde a transferência. Quem decide quanto daquilo veio da entrada é o usuário.
 
 ## O que saiu da página
 
 - A seção "Salário recebido" no topo: as entradas e o "Dividir" foram para as etapas 2 e 4.
-- O cartão "Seu plano" separado, com o campo "Simular com": virou a etapa 1. O valor de cada pote aparece na etapa 3, sobre o salário do mês.
-- A coluna lateral: "Entradas do salário" foi para a etapa 2; "Divisões recentes", para a etapa 4. "Comprometido no mês" e "Seu histórico" saíram, porque os gastos certos já entram no previsto e a média aparece como dica.
+- O cartão "Seu plano" separado, com o campo "Simular com", virou a etapa 1.
+- A coluna lateral:
+  - "Entradas do salário" foi para a etapa 2;
+  - "Divisões recentes" foi para a etapa 4;
+  - "Comprometido no mês" e "Seu histórico" saíram.
 - O assistente da primeira vez: a própria página, em etapas, faz esse papel.
 
 ## Como saber que funciona
 
-- Com os dados importados do Mobills, novembro mostra R$ 4.437,00 em Entradas, com as duas receitas de 30/10 marcadas "A dividir".
-- Os potes somam o valor deles a partir desse total, e cada um abre a explicação.
-- Aplicar cria as Rotas. "Dividir" numa entrada abre a revisão, que desconta o que já saiu, e depois a entrada aparece como "Dividida".
+Com os dados importados do Mobills, em novembro:
+
+- **Destinos e potes:** o vale alimentação tem destino "Tudo para Necessidades" e aparece "Já está em Necessidades". A Bolsa IC é "Dividir". Necessidades vale 55% de R$ 4.000 mais R$ 437.
+- **Rotas:** a prévia conta só as categorias que estão em potes.
+- **Média de Transporte:** fica sem o mês da moto, com o aviso do mês atípico.
+- **Potes de guardar:** dizem onde o dinheiro fica.
+- **Próxima ação:** a barra fixa aponta para a etapa pendente.
