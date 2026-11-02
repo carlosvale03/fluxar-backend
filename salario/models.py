@@ -60,6 +60,10 @@ class GestaoDoSalario(models.Model):
     plano_salvo = models.BooleanField(default=False)
     # "Fazer depois" ou a conclusão do assistente do plano do mês (PMES-40, PMES-44)
     assistente_concluido_em = models.DateTimeField(null=True, blank=True)
+    # AD-070: somar o dinheiro em conta ao salário no comprometido; as contas
+    # fora da soma ficam gravadas, e a conta nova entra sozinha
+    mostrar_contas = models.BooleanField(default=False)
+    contas_fora_da_soma = models.ManyToManyField('accounts.Account', blank=True, related_name='+')
     atualizada_em = models.DateTimeField(auto_now=True)
 
     def __str__(self):

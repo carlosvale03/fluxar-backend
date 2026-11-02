@@ -40,6 +40,12 @@ Dinheiro comprometido (AD-069, `repetidos`):
 - Cada pote traz `committed`, a soma dos certos das categorias dele. O
   comprometido é parte do previsto (o previsto nunca fica abaixo dos
   certos), não uma soma a mais.
+- Dinheiro em conta (AD-070): `committed.accounts` traz as contas ativas,
+  com o saldo, o salário do mês que caiu em cada uma (as entradas do total
+  efetivadas) e se entra na soma. Ligado, o não comprometido com as contas
+  é o salário mais o saldo das contas marcadas sem o salário que caiu nelas,
+  menos o que ainda vai sair (a pagar e que se repete): o já pago já saiu
+  das contas.
 
 Plano do mês (PLANO-14, PLANO-18, PLANO-19, PLANO-22, PLANO-23, AD-058):
 
@@ -567,6 +573,9 @@ def montar(usuario, ano, mes):
         dinheiro(plano_do_mes.valor_esperado)
         if plano_do_mes is not None and plano_do_mes.valor_esperado is not None else None
     )
+    # O que já tem dono no mês e o dinheiro em conta (AD-069, AD-070)
+    comprometido = comprometido_do_mes(usuario, ano, mes, linhas, nomes_das_partes, total)
+    comprometido['accounts'] = dinheiro_em_conta(usuario, gestao, do_total, total, comprometido)
     return {
         **corpo,
         'total': dinheiro(total) if total is not None else None,
@@ -592,7 +601,7 @@ def montar(usuario, ano, mes):
         # Sem escolha gravada: fora de todos os potes até o usuário escolher (PMES-15 a PMES-17, PMES-23)
         'to_distribute': [a_distribuir_em_json(linha) for linha in a_distribuir],
         'apply_preview': previa_da_aplicacao(usuario, ano, mes, linhas),
-        'committed': comprometido_do_mes(usuario, ano, mes, linhas, nomes_das_partes, total),
+        'committed': comprometido,
     }
 
 
@@ -643,6 +652,59 @@ def comprometido_do_mes(usuario, ano, mes, linhas, nomes_das_partes, total):
         'free': dinheiro(total - somas['total']) if total is not None else None,
         'items': itens,
     }
+
+
+def dinheiro_em_conta(usuario, gestao, do_total, total, comprometido):
+    """
+    O dinheiro em conta no comprometido (AD-070): cada conta ativa com o
+    saldo, o salário do mês que caiu nela e se entra na soma; a soma das
+    marcadas, sem o salário, e o não comprometido com elas.
+    """
+    fora = set(gestao.contas_fora_da_soma.values_list('pk', flat=True))
+    salario_na_conta = {}
+    for transacao in do_total:
+        if transacao.status == 'COMPLETED' and transacao.account_id is not None:
+            salario_na_conta[transacao.account_id] = salario_na_conta.get(transacao.account_id, ZERO) + transacao.amount
+    contas = list(usuario.accounts.filter(is_active=True).order_by('name', 'pk'))
+    marcadas = [conta for conta in contas if conta.pk not in fora]
+    saldo = sum((conta.balance for conta in marcadas), ZERO)
+    salario = sum((salario_na_conta.get(conta.pk, ZERO) for conta in marcadas), ZERO)
+    ainda_vai_sair = Decimal(comprometido['to_pay']) + Decimal(comprometido['repeats'])
+    return {
+        'show': gestao.mostrar_contas,
+        'balance': dinheiro(saldo),
+        'salary': dinheiro(salario),
+        'balance_without_salary': dinheiro(saldo - salario),
+        'free': dinheiro((total or ZERO) + saldo - salario - ainda_vai_sair),
+        'included_count': len(marcadas),
+        'items': [
+            {
+                'id': str(conta.pk), 'name': conta.name, 'institution': conta.institution, 'color': conta.color,
+                'balance': dinheiro(conta.balance), 'salary': dinheiro(salario_na_conta.get(conta.pk, ZERO)),
+                'included': conta.pk not in fora,
+            }
+            for conta in contas
+        ],
+    }
+
+
+@transaction.atomic
+def escolher_contas(usuario, mostrar, contas=None):
+    """
+    Liga ou desliga o dinheiro em conta no comprometido e, com `contas`,
+    grava as que entram na soma: as outras ativas ficam fora (AD-070).
+    """
+    gestao, _ = GestaoDoSalario.objects.get_or_create(user=usuario)
+    gestao.mostrar_contas = mostrar
+    gestao.save(update_fields=['mostrar_contas', 'atualizada_em'])
+    if contas is not None:
+        marcadas = {conta.pk for conta in contas}
+        gestao.contas_fora_da_soma.set(usuario.accounts.filter(is_active=True).exclude(pk__in=marcadas))
+    # Só ids e quantidades (AD-019)
+    logger.info(
+        'Dinheiro em conta %s usuario=%s contas=%s', 'ligado' if mostrar else 'desligado', usuario.pk,
+        len(contas) if contas is not None else '-',
+    )
 
 
 @transaction.atomic

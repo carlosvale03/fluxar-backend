@@ -87,6 +87,7 @@ O usuário não pode achar que tem o salário inteiro livre quando parte dele j�
 - **Fora dos potes.** O que está comprometido em categorias sem pote, ou sem categoria, aparece num aviso próprio: esse dinheiro também sai do salário.
 - **Em cada pote:** "R$ X dos R$ Y já têm dono", e a barra do pote mostra o comprometido antes do resto do previsto.
 - Só os meses a partir do atual têm gastos que se repetem; os passados mostram o que aconteceu.
+- **Dinheiro em conta (AD-070).** O usuário liga ou desliga "Somar o dinheiro em conta". Ligado, o resumo mostra também o que está nas contas marcadas, sem o salário do mês que caiu nelas (para não contar o salário duas vezes), e o não comprometido passa a ser o salário mais esse dinheiro em conta, menos o que ainda vai sair (a pagar e que se repete; o já pago já saiu das contas). A escolha das contas fica numa janela própria, com busca e "Marcar todas"/"Desmarcar todas", para não poluir a tela mesmo com 50 contas; o resumo mostra só "N de M contas". Por padrão todas as contas ativas entram, e a conta criada depois entra sozinha. Ligar, desligar e as contas valem para todos os meses.
 
 ## O que saiu da página
 

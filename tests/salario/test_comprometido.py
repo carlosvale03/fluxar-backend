@@ -7,6 +7,7 @@ from datetime import date, datetime, timezone as dt_timezone
 from decimal import Decimal
 
 from salario import planejamento, repetidos
+from accounts.models import Account
 from salario.models import GestaoDoSalario, RepeticaoDispensada
 from transactions.models import ClasseDeDespesa
 
@@ -139,7 +140,7 @@ class ComprometidoDoMesTests(ComprometidoTestCase):
             ],
         )
         self.assertEqual(
-            {k: v for k, v in comprometido.items() if k != 'items'},
+            {k: v for k, v in comprometido.items() if k not in ('items', 'accounts')},
             {
                 'total': '780.00', 'paid': '120.00', 'to_pay': '310.00', 'repeats': '350.00',
                 'outside': '80.00', 'late_count': 2, 'free': '3220.00',
@@ -202,3 +203,98 @@ class NaoRepeteMaisTests(ComprometidoTestCase):
         self.assertEqual(passado.status_code, 400)
         self.assertEqual(de_outro.status_code, 400)
         self.assertFalse(RepeticaoDispensada.objects.exists())
+
+
+URL_CONTAS = '/api/salary/month-plan/accounts/'
+
+
+class DinheiroEmContaTests(ComprometidoTestCase):
+    """
+    AD-070. O setUp tem o salário de R$ 4.000 efetivado na Corrente em
+    05/11; os saldos são fixados aqui para não depender do cálculo.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.saldos(conta='4500.00', poupanca='1000.00', cofrinho='300.00')
+        # A pagar R$ 200 e se repete R$ 100; o já pago (R$ 50) já saiu das contas
+        despesa(self.a, '200.00', date(2026, 11, 20), self.mercado, status='PENDING', description='Fatura')
+        despesa(self.a, '50.00', date(2026, 11, 3), self.mercado, description='Feira (2/3)', is_installment=True)
+        self.mensal(self.saude, ['Plano de saúde'] * 3)
+        self.saldos(conta='4500.00', poupanca='1000.00', cofrinho='300.00')
+
+    def saldos(self, **valores):
+        for nome, valor in valores.items():
+            Account.objects.filter(pk=getattr(self.a, nome).pk).update(balance=Decimal(valor))
+
+    def contas(self, ano=2026, mes=11):
+        return self.montar(ano, mes)['committed']['accounts']
+
+    def test_por_padrao_fica_desligado_com_todas_as_contas_ativas_marcadas(self):
+        Account.objects.create(user=self.a.usuario, name='Antiga', balance=Decimal('999.00'), is_active=False)
+
+        contas = self.contas()
+
+        self.assertEqual(
+            [(c['name'], c['balance'], c['salary'], c['included']) for c in contas['items']],
+            [
+                # A Carteira é criada com o usuário
+                ('Carteira', '0.00', '0.00', True),
+                ('Cofrinho A', '300.00', '0.00', True),
+                ('Corrente A', '4500.00', '4000.00', True),
+                ('Poupança A', '1000.00', '0.00', True),
+            ],
+        )
+        self.assertEqual(
+            {k: v for k, v in contas.items() if k != 'items'},
+            {
+                'show': False, 'balance': '5800.00', 'salary': '4000.00', 'balance_without_salary': '1800.00',
+                # 4000 de salário + 1800 em conta sem o salário - 300 que ainda vão sair
+                'free': '5500.00', 'included_count': 4,
+            },
+        )
+
+    def test_ligar_e_escolher_as_contas_vale_para_os_meses_seguintes(self):
+        resposta = self.client.put(
+            URL_CONTAS,
+            {'year': 2026, 'month': 11, 'show': True, 'accounts': [str(self.a.conta.pk), str(self.a.poupanca.pk)]},
+            format='json',
+        )
+
+        self.assertEqual(resposta.status_code, 200, resposta.data)
+        contas = resposta.data['committed']['accounts']
+        self.assertEqual((contas['show'], contas['balance'], contas['included_count']), (True, '5500.00', 2))
+        self.assertEqual([c['included'] for c in contas['items']], [False, False, True, True])
+        self.assertEqual(self.contas(2026, 12)['included_count'], 2)
+
+    def test_so_ligar_mantem_a_escolha_e_conta_nova_entra_sozinha(self):
+        self.client.put(
+            URL_CONTAS, {'year': 2026, 'month': 11, 'show': True, 'accounts': [str(self.a.conta.pk)]}, format='json',
+        )
+        self.client.put(URL_CONTAS, {'year': 2026, 'month': 11, 'show': False}, format='json')
+        nova = Account.objects.create(user=self.a.usuario, name='Nova')
+        Account.objects.filter(pk=nova.pk).update(balance=Decimal('70.00'))
+
+        contas = self.contas()
+
+        self.assertEqual((contas['show'], contas['balance'], contas['included_count']), (False, '4570.00', 2))
+
+    def test_salario_pendente_nao_sai_do_saldo(self):
+        receita(self.a, '500.00', date(2026, 11, 25), status='PENDING', conta=self.a.poupanca)
+        self.saldos(conta='4500.00', poupanca='1000.00', cofrinho='300.00')
+
+        contas = self.contas()
+
+        self.assertEqual((contas['salary'], contas['balance_without_salary']), ('4000.00', '1800.00'))
+        # O salário do mês sobe para 4500, e a parte pendente ainda vai entrar
+        self.assertEqual(contas['free'], '6000.00')
+
+    def test_conta_de_outro_usuario_ou_inativa_e_recusada(self):
+        inativa = Account.objects.create(user=self.a.usuario, name='Antiga', is_active=False)
+
+        for conta in (self.b.conta, inativa):
+            resposta = self.client.put(
+                URL_CONTAS, {'year': 2026, 'month': 11, 'show': True, 'accounts': [str(conta.pk)]}, format='json',
+            )
+            self.assertEqual(resposta.status_code, 400)
+        self.assertFalse(GestaoDoSalario.objects.get(user=self.a.usuario).mostrar_contas)

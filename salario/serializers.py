@@ -355,6 +355,21 @@ class RepeatSerializer(MonthSerializer):
     repeats = serializers.BooleanField()
 
 
+class MonthAccountsSerializer(MonthSerializer):
+    """
+    O dinheiro em conta no comprometido (AD-070): `show` liga ou desliga a
+    soma; `accounts`, quando vem, são as contas ativas do usuário que entram
+    nela (AD-010).
+    """
+    show = serializers.BooleanField()
+    accounts = serializers.ListField(
+        child=OwnedPrimaryKeyRelatedField(
+            queryset=Account.objects.filter(is_active=True), not_found_message=CONTA_NAO_ENCONTRADA,
+        ),
+        required=False,
+    )
+
+
 def conferir_mes(dados, planejaveis):
     """Recusa com 400 `{detail}` a escrita num mês que não é o atual nem o seguinte (PLANO-25)."""
     if (dados['year'], dados['month']) not in planejaveis:

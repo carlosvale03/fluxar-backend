@@ -28,6 +28,7 @@ urlpatterns = [
     ),
     path('salary/month-plan/forecast/', views.MonthPlanForecastView.as_view(), name='salary-month-plan-forecast'),
     path('salary/month-plan/apply/', views.MonthPlanApplyView.as_view(), name='salary-month-plan-apply'),
+    path('salary/month-plan/accounts/', views.MonthPlanAccountsView.as_view(), name='salary-month-plan-accounts'),
     path('salary/month-plan/repeats/', views.MonthPlanRepeatView.as_view(), name='salary-month-plan-repeats'),
     path('salary/month-plan/planned/', views.MonthPlanPlannedView.as_view(), name='salary-month-plan-planned'),
     path(

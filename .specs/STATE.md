@@ -554,6 +554,14 @@
 - **Date**: 2026-11-02
 - **Status**: active
 
+### AD-070
+- **Decision**: O resumo do comprometido pode somar o dinheiro em conta: `GestaoDoSalario.mostrar_contas` liga ou desliga, e `contas_fora_da_soma` guarda as contas desmarcadas (a conta nova entra sozinha). A soma é o saldo das contas ativas marcadas menos o salário do mês que caiu nelas (as entradas do total efetivadas); ligado, o não comprometido é o salário mais essa soma, menos o a pagar e o que se repete, porque o já pago já saiu das contas.
+- **Reason**: pedido do usuário: ver o patrimônio, e não só o salário, para planejar os gastos esperados, escolhendo quais contas entram e sem poluir a tela com muitas contas.
+- **Trade-off**: o salário transferido para uma conta desmarcada ainda é descontado das marcadas, e a soma fica menor do que o dinheiro que está nelas.
+- **Scope**: página Partilha.
+- **Date**: 2026-11-02
+- **Status**: active
+
 ## Handoff
 
 - **Feature**: Partilha em fluxo único (AD-064), por cima do `plano-do-mes-intuitivo`. O documento da página é `.specs/features/partilha/fluxo.md`; as specs antigas da Partilha saíram.

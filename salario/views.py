@@ -26,7 +26,7 @@ from .referencias import referencias
 from .serializers import (
     SEM_PLANO_DE_DIVISAO, CategoryPartSerializer, DivisionCreateSerializer, DivisionPreviewSerializer,
     ForecastSerializer, IncomeDestinationSerializer, MonthIncomesSerializer, MonthPlanSerializer, MonthQuerySerializer, MonthSerializer, PlannedExpenseSerializer,
-    PlanSerializer, RepeatSerializer, SalaryCategoriesSerializer, SimulateSerializer, conferir_mes, conferir_soma,
+    MonthAccountsSerializer, PlanSerializer, RepeatSerializer, SalaryCategoriesSerializer, SimulateSerializer, conferir_mes, conferir_soma,
 )
 
 PERMISSOES = [permissions.IsAuthenticated, RecursoLiberado('gestao_do_salario')]
@@ -468,4 +468,19 @@ class MonthPlanRepeatView(APIView):
     def post(self, request):
         dados = mes_planejavel(request, RepeatSerializer)
         planejamento.dispensar_repeticao(request.user, dados['key'], dados['category'], dados['repeats'])
+        return Response(planejamento.montar(request.user, dados['year'], dados['month']))
+
+
+class MonthPlanAccountsView(APIView):
+    """
+    `PUT /salary/month-plan/accounts/`: liga ou desliga o dinheiro em conta
+    no comprometido e, com `accounts`, grava as contas que entram na soma,
+    com `{year, month, show, accounts?}` (AD-070). Vale para todos os meses.
+    Devolve o plano do mês.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def put(self, request):
+        dados = validar(MonthAccountsSerializer, request)
+        planejamento.escolher_contas(request.user, dados['show'], dados.get('accounts'))
         return Response(planejamento.montar(request.user, dados['year'], dados['month']))
