@@ -141,10 +141,11 @@ class ADistribuirTests(ADistribuirTestCase):
 
     # PLANO-26 --------------------------------------------------------------
 
-    def test_aplicar_grava_a_rota_das_categorias_a_distribuir_com_previsto(self):
+    def test_aplicar_nao_grava_a_rota_das_categorias_a_distribuir(self):
+        # Só as categorias em potes viram Rota (AD-066)
         planejamento.aplicar(self.a.usuario, 2026, 11)
 
         self.assertEqual(
             list(Budget.objects.filter(user=self.a.usuario, year=2026, month=11).values_list('category_id', 'amount_limit')),
-            [(self.casa.pk, Decimal('500.00'))],
+            [],
         )

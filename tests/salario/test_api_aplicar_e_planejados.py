@@ -12,7 +12,8 @@ from decimal import Decimal
 from api.models import TravaDePlano
 from budgets.models import Budget
 from core import travas
-from salario.models import GastoPlanejado, GestaoDoSalario, PlanoDoMes, PrevistoAjustado
+from salario import planejamento
+from salario.models import GastoPlanejado, GestaoDoSalario, ParteDoPlano, PlanoDoMes, PrevistoAjustado
 from tests.permissoes.base import fechar, liberacao_de_testes
 from transactions.models import ClasseDeDespesa
 
@@ -208,6 +209,8 @@ class PlanejadosTests(ApiEscritaTestCase):
         self.assertIsNone(self.previsto(resposta.data, 'Presentes'))
 
     def test_excluir_no_aplicado_atualiza_a_rota_e_exclui_a_que_vai_a_zero(self):
+        # Só a categoria num pote vira Rota (AD-066)
+        planejamento.mover(self.a.usuario, self.presentes, ParteDoPlano.objects.get(nome='Dispensáveis'))
         self.planejar()
         self.aplicar()
         self.assertEqual(self.rota(self.presentes).amount_limit, Decimal('100.00'))

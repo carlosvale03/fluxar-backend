@@ -9,7 +9,7 @@ from decimal import Decimal
 
 from budgets.models import Budget
 from salario import planejamento
-from salario.models import GastoPlanejado, PrevistoAjustado
+from salario.models import GastoPlanejado, ParteDoPlano, PrevistoAjustado
 from transactions.models import ClasseDeDespesa
 
 from .base import SalarioTestCase, categoria, distribuir, hoje_em, media_de, receita
@@ -151,6 +151,8 @@ class PlanejadosTests(AjusteTestCase):
     # PLANO-30 --------------------------------------------------------------
 
     def test_excluir_no_aplicado_exclui_a_rota_que_chega_a_zero(self):
+        # Só a categoria num pote vira Rota (AD-066)
+        planejamento.mover(self.a.usuario, self.presentes, ParteDoPlano.objects.get(nome='Diversão'))
         gasto = self.incluir()
         planejamento.aplicar(self.a.usuario, 2026, 11)
         self.assertEqual(self.rotas(), {'Mercado': Decimal('400.00'), 'Presentes': Decimal('100.00')})

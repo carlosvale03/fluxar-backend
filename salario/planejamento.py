@@ -57,7 +57,9 @@ Plano do mês (PLANO-14, PLANO-18, PLANO-19, PLANO-22, PLANO-23, AD-058):
 Aplicação nas Rotas (PLANO-26 a PLANO-30, AD-058):
 
 - Aplicar grava, sob a trava do `PlanoDoMes`, a Rota do mês de cada
-  categoria com previsto maior que zero, com o limite igual ao previsto, e
+  categoria que está num pote com previsto maior que zero (AD-066: "A
+  distribuir" e "Fora dos potes" não viram Rota), com o limite igual ao
+  previsto, e
   apaga os ajustes do rascunho, que deixam de valer. Daí em diante, a Rota é
   o previsto: editar a Rota na tela de Rotas muda o plano (PLANO-29).
 - Uma categoria planejada que foi a zero tem a Rota do mês excluída
@@ -524,10 +526,15 @@ def primeira_vez(gestao):
     )
 
 
+def em_pote(linha):
+    """Se a categoria está num pote: "A distribuir" e "Fora dos potes" não viram Rota (AD-066)."""
+    return linha['parte'] not in (None, FORA)
+
+
 def previa_da_aplicacao(usuario, ano, mes, linhas):
-    """`{create, update}`: as Rotas que aplicar vai criar e as que vai atualizar (PMES-48)."""
+    """`{create, update}`: as Rotas que aplicar vai criar e as que vai atualizar, só das categorias em potes (PMES-48, AD-066)."""
     com_rota = set(Budget.objects.filter(user=usuario, year=ano, month=mes).values_list('category_id', flat=True))
-    com_previsto = [linha['categoria'].pk for linha in linhas if linha['previsto'] > 0]
+    com_previsto = [linha['categoria'].pk for linha in linhas if em_pote(linha) and linha['previsto'] > 0]
     atualizar = sum(1 for categoria in com_previsto if categoria in com_rota)
     return {'create': len(com_previsto) - atualizar, 'update': atualizar}
 
@@ -544,7 +551,7 @@ def concluir_assistente(usuario):
 
 @transaction.atomic
 def aplicar(usuario, ano, mes):
-    """Grava as Rotas do mês pelo previsto de cada categoria (PLANO-26 a PLANO-30)."""
+    """Grava as Rotas do mês pelo previsto de cada categoria que está num pote (PLANO-26 a PLANO-30, AD-066)."""
     gestao = GestaoDoSalario.objects.get(user=usuario)
     PlanoDoMes.objects.get_or_create(gestao=gestao, ano=ano, mes=mes)
     plano_do_mes = PlanoDoMes.objects.select_for_update().get(gestao=gestao, ano=ano, mes=mes)
@@ -552,7 +559,8 @@ def aplicar(usuario, ano, mes):
     partes = plano.partes_do_plano(usuario, gestao)
     linhas = _categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa(usuario, gestao, partes))
     gravadas = excluidas = 0
-    for linha in linhas:
+    # Só as categorias em potes viram Rota (AD-066)
+    for linha in filter(em_pote, linhas):
         categoria = linha['categoria']
         if linha['previsto'] > 0:
             Budget.objects.update_or_create(
