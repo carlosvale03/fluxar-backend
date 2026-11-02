@@ -259,7 +259,7 @@ class SugestoesTests(SaidasTestCase):
         self.assertEqual(self.sugeridas()[str(saida.pk)], {
             'id': str(saida.pk), 'date': '2026-10-06', 'description': 'Mercado do mês', 'amount': '130.00',
             'type': 'EXPENSE', 'destination_name': None, 'category_name': 'Comida',
-            'suggested_part_id': self.necessidades, 'part_id': None,
+            'suggested_part_id': self.necessidades, 'part_id': None, 'split': [], 'after_transfer': None,
         })
 
 
@@ -367,13 +367,17 @@ class GeracaoComSaidasTests(SaidasTestCase):
         self.assertEqual(resposta.data['outflows'], [{
             'id': str(saida.pk), 'date': '2026-10-06', 'description': 'Mercado do mês', 'amount': '130.00',
             'type': 'EXPENSE', 'part_name': 'Necessidades',
+            'parts': [{'part_name': 'Necessidades', 'amount': '130.00'}],
         }])
         self.assertEqual((resposta.data['total'], resposta.data['free']), ('370.00', '2500.00'))
         self.assertEqual(self.saldo(self.a.poupanca), Decimal('70.00'))
         [registro] = SaidaDescontada.objects.all()
         self.assertEqual(
-            (str(registro.divisao_id), registro.item.nome_da_parte, registro.transacao_id, registro.valor, registro.ativa),
-            (resposta.data['id'], 'Necessidades', saida.pk, Decimal('130.00'), True),
+            (str(registro.divisao_id), registro.transacao_id, registro.valor, registro.valor_da_saida, registro.ativa),
+            (resposta.data['id'], saida.pk, Decimal('130.00'), Decimal('130.00'), True),
+        )
+        self.assertEqual(
+            [(p.item.nome_da_parte, p.valor) for p in registro.partilhas.all()], [('Necessidades', Decimal('130.00'))],
         )
         divisao = DivisaoDoSalario.objects.get(pk=resposta.data['id'])
         self.assertEqual((divisao.total, divisao.livre), (Decimal('370.00'), Decimal('2500.00')))
@@ -679,7 +683,7 @@ class ComprasNoCartaoTests(SaidasTestCase):
         self.assertEqual(resposta.data['outflows'][1], {
             'id': str(compra.pk), 'date': '2026-10-07', 'description': 'Farmácia', 'amount': '130.00',
             'type': 'CREDIT_CARD', 'destination_name': 'Cartão A', 'category_name': 'Comida',
-            'suggested_part_id': self.necessidades, 'part_id': None,
+            'suggested_part_id': self.necessidades, 'part_id': None, 'split': [], 'after_transfer': None,
         })
 
     def test_compra_dispensavel_sugere_a_parte_da_classe(self):
@@ -735,6 +739,7 @@ class ComprasNoCartaoTests(SaidasTestCase):
         self.assertEqual(gerada.data['outflows'], [{
             'id': str(compra.pk), 'date': '2026-10-07', 'description': 'Farmácia', 'amount': '130.00',
             'type': 'CREDIT_CARD', 'part_name': 'Necessidades',
+            'parts': [{'part_name': 'Necessidades', 'amount': '130.00'}],
         }])
         [registro] = SaidaDescontada.objects.filter(ativa=True)
         self.assertEqual((registro.transacao_id, registro.valor), (compra.pk, Decimal('130.00')))

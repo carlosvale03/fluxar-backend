@@ -15,7 +15,9 @@ desfaz o lote inteiro (SALARIO-36).
 As saídas da conta do salário desde o recebimento (`saidas`, AD-057) entram
 na revisão e são descontadas das partes escolhidas; cada transação leva o
 que a parte ainda transfere, e as saídas descontadas ficam registradas na
-divisão até ela ser desfeita (SALARIO-64 a SALARIO-70, SALARIO-72). Quando
+divisão até ela ser desfeita (SALARIO-64 a SALARIO-70, SALARIO-72). Cada
+saída pode sair inteira de uma parte ou ser repartida entre várias, e cada
+parte desconta o valor da partilha dela (AD-065). Quando
 as saídas cobrem todas as partes, a divisão é gravada sem transações
 (SALARIO-73), e o corpo da divisão conta as saídas descontadas que mudaram
 depois da geração (SALARIO-77).
@@ -48,7 +50,7 @@ from transactions.services import TransactionService
 
 from . import plano, saidas
 from .calculo import ZERO, AjustesAcimaDoRecebido, dividir
-from .models import CONTA, META, DivisaoDoSalario, EntradaDoMes, ItemDaDivisao, SaidaDescontada
+from .models import CONTA, META, DivisaoDoSalario, EntradaDoMes, ItemDaDivisao, PartilhaDaSaida, SaidaDescontada
 from .serializers import conta_disponivel, meta_disponivel
 
 logger = logging.getLogger(__name__)
@@ -172,7 +174,7 @@ def conferir_partes_do_pedido(partes, ajustes, pedido):
     """
     ids = {str(parte.pk) for parte in partes}
     apontadas = {str(chave) for chave in (ajustes or {})}
-    apontadas |= {str(valor) for valor in (pedido or {}).values() if valor not in (None, '')}
+    apontadas |= saidas.partes_apontadas(pedido)
     if apontadas - ids:
         raise ValidationError({'detail': DIVISAO_MUDOU})
 
@@ -181,7 +183,7 @@ def calcular_com_saidas(usuario, recebimento, ajustes=None, pedido=None, geracao
     """
     A divisão com as saídas desde o recebimento (SALARIO-64 a SALARIO-67,
     SALARIO-69). Devolve `(partes, elegiveis, descontadas, resultado)`;
-    `descontadas` é `[(saida, parte)]`. Na `geracao`, as partes apontadas
+    `descontadas` é `[(saida, [(parte, valor)])]` (AD-065). Na `geracao`, as partes apontadas
     pelo pedido são conferidas antes (SALARIO-74).
     """
     partes = plano.partes_do_plano(usuario)
@@ -221,7 +223,9 @@ def revisar(usuario, recebimento, ajustes=None, pedido=None):
     """
     A revisão da divisão de um recebimento, sem gravar nada. Lista todas as
     saídas que podem ser descontadas, com a parte sugerida e a escolhida no
-    `pedido`; sem pedido, nenhuma é descontada (SALARIO-64, SALARIO-65). A
+    `pedido`, inteira ou repartida, e a ajuda das transferências para outras
+    contas; sem pedido, nenhuma é descontada (SALARIO-64, SALARIO-65,
+    AD-065). A
     sugestão só considera as partes com valor calculado, já com os ajustes,
     maior que zero (SALARIO-65).
     """
@@ -230,8 +234,15 @@ def revisar(usuario, recebimento, ajustes=None, pedido=None):
     _, lista, descontadas, resultado = calcular_com_saidas(usuario, recebimento, ajustes, pedido)
     com_valor = [item.parte for item in resultado.itens if item.valor > 0]
     sugeridas = saidas.sugestoes(usuario, lista, com_valor)
-    escolhida = {saida.pk: parte for saida, parte in descontadas}
-    corpo = [saidas.saida_em_json(saida, *sugeridas[saida.pk], escolhida.get(saida.pk)) for saida in lista]
+    depois = saidas.depois_das_transferencias(usuario, recebimento, lista)
+    partilhas = {saida.pk: lista_de_partilhas for saida, lista_de_partilhas in descontadas}
+    corpo = [
+        saidas.saida_em_json(
+            saida, *sugeridas[saida.pk], partilhas.get(saida.pk, ()),
+            repartida=saidas.repartida(pedido, saida), depois=depois.get(saida.pk),
+        )
+        for saida in lista
+    ]
     return revisao_em_json(recebimento, resultado, hoje(), corpo)
 
 
@@ -358,13 +369,18 @@ def gerar(usuario, recebimento_id, chave=None, ajustes=None, pedido=None, total_
                     meta=parte.meta if parte.tipo_de_destino == META else None,
                     valor=item.valor, reduzida=item.reduzida,
                 )
-            # As saídas descontadas e em qual parte (SALARIO-68)
-            SaidaDescontada.objects.bulk_create([
+            # As saídas descontadas e quanto sai de cada parte (SALARIO-68, AD-065)
+            gravadas = SaidaDescontada.objects.bulk_create([
                 SaidaDescontada(
-                    divisao=divisao, item=registros[parte.pk], transacao=saida, transacao_ref=saida.pk,
-                    valor=saida.amount,
+                    divisao=divisao, transacao=saida, transacao_ref=saida.pk,
+                    valor=sum((valor for _, valor in partilhas), ZERO), valor_da_saida=saida.amount,
                 )
-                for saida, parte in descontadas
+                for saida, partilhas in descontadas
+            ])
+            PartilhaDaSaida.objects.bulk_create([
+                PartilhaDaSaida(saida=gravada, item=registros[parte.pk], valor=valor)
+                for gravada, (_, partilhas) in zip(gravadas, descontadas)
+                for parte, valor in partilhas
             ])
     except IntegrityError:
         # A mesma chave gravada ao mesmo tempo por outro pedido (SALARIO-39)
@@ -432,9 +448,9 @@ META_SEM_O_VALOR = 'A meta {nome} não tem mais o valor aportado pela divisão.'
 
 
 def gastos_dos_itens(divisao):
-    """`{id do item: soma das saídas descontadas nele}`, também nas divisões desfeitas."""
+    """`{id do item: soma das partilhas das saídas descontadas nele}`, também nas divisões desfeitas (AD-065)."""
     gastos = {}
-    for item_id, valor in divisao.saidas.values_list('item_id', 'valor'):
+    for item_id, valor in PartilhaDaSaida.objects.filter(saida__divisao=divisao).values_list('item_id', 'valor'):
         gastos[item_id] = gastos.get(item_id, ZERO) + valor
     return gastos
 
@@ -549,12 +565,13 @@ def desfazer(usuario, divisao_id):
 def saida_mudou(registro, conta_de_origem_id):
     """
     Se a saída descontada não é mais a que entrou na divisão (SALARIO-77):
-    excluída, com valor diferente do descontado ou sem valer mais como saída
+    excluída, com valor diferente do que tinha na geração (a repartida desconta
+    só parte dele, AD-065) ou sem valer mais como saída
     da conta do recebimento (não efetivada, em outra conta ou compra no
     cartão com o pagamento estornado).
     """
     saida = registro.transacao
-    if saida is None or saida.amount != registro.valor:
+    if saida is None or saida.amount != registro.valor_da_saida:
         return True
     if saida.status != 'COMPLETED' or saida.account_id is None or saida.account_id != conta_de_origem_id:
         return True
@@ -585,7 +602,7 @@ def divisao_em_json(divisao):
     recebimento = divisao.recebimento
     gastos = gastos_dos_itens(divisao)
     nomes = {item.pk: item.nome_da_parte for item in itens}
-    descontadas = list(divisao.saidas.select_related('transacao').order_by('pk'))
+    descontadas = list(divisao.saidas.select_related('transacao').prefetch_related('partilhas').order_by('pk'))
 
     def destino(item):
         return plano.nome_do_destino(item.tipo_de_destino, item.conta, item.meta) or item.nome_da_parte
@@ -597,13 +614,15 @@ def divisao_em_json(divisao):
     def saida_em_json(registro):
         # A saída excluída depois da divisão fica só com o id e o valor descontado
         saida = registro.transacao
+        partilhas = list(registro.partilhas.all())
         return {
             'id': str(registro.transacao_ref),
             'date': saidas.data_da_saida(saida).isoformat() if saida is not None else None,
             'description': saida.description if saida is not None else None,
             'amount': dinheiro(registro.valor),
             'type': saida.type if saida is not None else None,
-            'part_name': nomes.get(registro.item_id),
+            'part_name': ', '.join(nomes.get(p.item_id, '') for p in partilhas),
+            'parts': [{'part_name': nomes.get(p.item_id), 'amount': dinheiro(p.valor)} for p in partilhas],
         }
 
     return {

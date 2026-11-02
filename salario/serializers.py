@@ -159,12 +159,13 @@ class AdjustmentsField(serializers.DictField):
 
 class OutflowsField(serializers.DictField):
     """
-    `{id da saída: id da parte | null}` (SALARIO-66). Os ids são conferidos
-    contra a lista de saídas e o plano em `salario.saidas.escolhidas`, para
-    que um id malformado receba a mesma mensagem de um inexistente
-    (SALARIO-69).
+    `{id da saída: id da parte | null | [{"part": id da parte, "amount":
+    "400.00"}]}` (SALARIO-66, AD-065). Os ids, os valores e a soma da
+    repartição são conferidos contra a lista de saídas e o plano em
+    `salario.saidas.escolhidas`, para que um id malformado receba a mesma
+    mensagem de um inexistente (SALARIO-69).
     """
-    child = serializers.CharField(allow_null=True, allow_blank=True)
+    child = serializers.JSONField(allow_null=True)
 
 
 class DivisionPreviewSerializer(serializers.Serializer):

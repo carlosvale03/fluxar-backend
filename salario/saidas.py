@@ -1,5 +1,5 @@
 """
-Saídas desde o salário (SALARIO-64 a SALARIO-69, SALARIO-75, AD-057).
+Saídas desde o salário (SALARIO-64 a SALARIO-69, SALARIO-75, AD-057, AD-065).
 
 - `elegiveis`: as saídas efetivadas da conta do recebimento (despesas,
   transferências, aportes em metas, que são transferências, e pagamentos de
@@ -18,21 +18,31 @@ Saídas desde o salário (SALARIO-64 a SALARIO-69, SALARIO-75, AD-057).
   dividir), com data posterior à do recebimento. Um salário no mesmo dia
   não fecha a janela: os dois listam as mesmas saídas, e a descontada num
   deles sai da lista do outro. Um salário ainda pendente também não fecha.
-- `sugestoes`: a parte sugerida para cada saída (SALARIO-65). Despesa e
-  compra no cartão: a primeira parte cuja referência é a classe efetiva da
-  categoria (as classes padrão Essencial e Dispensável, AD-052); o destino
-  da compra é o nome do cartão. Transferência: a primeira parte
+- `sugestoes`: a parte sugerida para cada saída (SALARIO-65, AD-065).
+  Despesa e compra no cartão: a parte da categoria principal (a mãe, quando
+  existe) no mapa de categorias (AD-061); sem parte no mapa, a primeira
+  parte cuja referência é a classe efetiva da categoria (as classes padrão
+  Essencial e Dispensável, AD-052); o destino da compra é o nome do cartão.
+  Transferência: a primeira parte
   com destino na meta do aporte ligado a ela ou na conta da perna de
   entrada. Nos demais casos, nenhuma. A revisão passa só as partes com valor
   calculado maior que zero, para a sugestão nunca apontar para uma parte
   zerada.
 - `escolhidas`: confere o `outflows` da requisição, `{id da saída: id da
-  parte | null}`, e devolve as saídas descontadas com a parte de cada uma;
-  uma saída fora da lista ou uma parte fora do plano recebe 400 no campo
+  parte | null | [{"part": id da parte, "amount": "400.00"}]}`, e devolve as
+  saídas descontadas com quanto sai de cada parte. O id da parte desconta a
+  saída inteira; a lista a reparte entre as partes, com a soma até o valor
+  dela, e o que não for repartido não é descontado (AD-065). Uma saída fora
+  da lista, uma parte fora do plano, uma parte repetida, um valor que não é
+  maior que zero ou uma soma acima do valor da saída recebem 400 no campo
   `outflows` (SALARIO-69).
+- `depois_das_transferencias`: numa transferência para outra conta do
+  usuário que não é aporte em meta, as saídas dessa conta da data da
+  transferência até o fim da janela, pelas mesmas regras de `elegiveis`, só
+  como ajuda para repartir (AD-065).
 """
 from datetime import timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from django.db.models import Case, DateField, Exists, F, OuterRef, Q, When
 from rest_framework.exceptions import ValidationError
@@ -43,7 +53,7 @@ from goals.models import GoalDeposit
 from transactions.classes import mapa_de_classes
 from transactions.models import Transaction
 
-from . import plano
+from . import planejamento, plano
 from .models import CONTA, META, SaidaDescontada
 from .referencias import referencia_da_classe
 
@@ -52,7 +62,13 @@ COMPRA_NO_CARTAO = 'CREDIT_CARD'
 TIPOS_COM_CLASSE = ('EXPENSE', COMPRA_NO_CARTAO)
 SAIDA_NAO_ENCONTRADA = 'Saída não encontrada.'
 PARTE_NAO_ENCONTRADA = 'Parte não encontrada.'
+VALOR_DA_PARTILHA = 'Informe um valor maior que zero em cada pote.'
+SOMA_ACIMA_DA_SAIDA = 'A soma das partes passa do valor da saída.'
+PARTE_REPETIDA = 'Escolha cada pote uma vez só em cada saída.'
 ZERO = Decimal('0.00')
+CENTAVO = Decimal('0.01')
+# Quantas saídas da conta de destino a ajuda da transferência mostra (AD-065)
+SAIDAS_DEPOIS_DA_TRANSFERENCIA = 10
 
 
 def fim_da_janela(usuario, recebimento):
@@ -73,15 +89,14 @@ def fim_da_janela(usuario, recebimento):
     return fim
 
 
-def elegiveis(usuario, recebimento):
-    """As saídas que podem ser descontadas na divisão do recebimento (SALARIO-64), da mais antiga para a mais recente."""
+def _saidas_da_conta(usuario, conta_id, inicio, fim):
+    """As saídas efetivadas da conta, de `inicio` a `fim`, que podem ser descontadas (SALARIO-64)."""
     descontada = SaidaDescontada.objects.filter(transacao_ref=OuterRef('pk'), ativa=True)
-    inicio, fim = recebimento.date, fim_da_janela(usuario, recebimento)
     return (
         Transaction.objects.filter(
             Q(type__in=TIPOS_DE_SAIDA, date__gte=inicio, date__lte=fim)
             | Q(type=COMPRA_NO_CARTAO, payment_date__gte=inicio, payment_date__lte=fim),
-            user=usuario, account_id=recebimento.account_id, status='COMPLETED',
+            user=usuario, account_id=conta_id, status='COMPLETED',
             divisao_do_salario__isnull=True, is_balance_adjustment=False,
         )
         .exclude(Exists(descontada))
@@ -91,6 +106,11 @@ def elegiveis(usuario, recebimento):
         .select_related('category', 'credit_card')
         .order_by('data_da_saida', 'created_at', 'pk')
     )
+
+
+def elegiveis(usuario, recebimento):
+    """As saídas que podem ser descontadas na divisão do recebimento (SALARIO-64), da mais antiga para a mais recente."""
+    return _saidas_da_conta(usuario, recebimento.account_id, recebimento.date, fim_da_janela(usuario, recebimento))
 
 
 def data_da_saida(saida):
@@ -134,16 +154,29 @@ def _primeira(partes, condicao):
     return next((parte for parte in partes if condicao(parte)), None)
 
 
+def _parte_do_mapa(saida, mapa, partes):
+    """A parte da categoria principal da saída no mapa (AD-061), se ela está entre `partes`."""
+    if saida.category_id is None:
+        return None
+    parte_id = mapa.get(saida.category.parent_id or saida.category_id)
+    if parte_id in (None, planejamento.FORA):
+        return None
+    return _primeira(partes, lambda p: p.pk == parte_id)
+
+
 def sugestoes(usuario, saidas, partes):
-    """`{id da saída: (parte sugerida | None, nome do destino | None)}` (SALARIO-65)."""
+    """`{id da saída: (parte sugerida | None, nome do destino | None)}` (SALARIO-65, AD-065)."""
     contas, metas = _destinos_das_transferencias(usuario, saidas)
-    classes = mapa_de_classes(usuario) if any(s.type in TIPOS_COM_CLASSE for s in saidas) else {}
+    com_classe = any(s.type in TIPOS_COM_CLASSE for s in saidas)
+    classes = mapa_de_classes(usuario) if com_classe else {}
+    mapa = planejamento.mapa(usuario) if com_classe else {}
     resultado = {}
     for saida in saidas:
         sugerida = destino = None
         if saida.type in TIPOS_COM_CLASSE:
+            sugerida = _parte_do_mapa(saida, mapa, partes)
             referencia = referencia_da_classe(classes.get(saida.category_id))
-            if referencia:
+            if sugerida is None and referencia:
                 sugerida = _primeira(partes, lambda p: p.referencia == referencia)
             if saida.credit_card_id is not None:
                 destino = saida.credit_card.name
@@ -163,36 +196,134 @@ def sugestoes(usuario, saidas, partes):
     return resultado
 
 
+def depois_das_transferencias(usuario, recebimento, saidas):
+    """
+    `{id da saída: {account_name, outflows}}` das transferências para outra
+    conta do usuário que não são aporte em meta: as primeiras
+    `SAIDAS_DEPOIS_DA_TRANSFERENCIA` saídas da conta de destino, da data da
+    transferência até o fim da janela do recebimento, só como ajuda (AD-065).
+    """
+    contas, metas = _destinos_das_transferencias(usuario, saidas)
+    alvos = [s for s in saidas if s.pk in contas and s.pk not in metas]
+    if not alvos:
+        return {}
+    fim = fim_da_janela(usuario, recebimento)
+    resultado = {}
+    for saida in alvos:
+        conta_id, nome = contas[saida.pk]
+        depois = _saidas_da_conta(usuario, conta_id, saida.date, fim)[:SAIDAS_DEPOIS_DA_TRANSFERENCIA]
+        resultado[saida.pk] = {
+            'account_name': nome,
+            'outflows': [
+                {
+                    'date': data_da_saida(outra).isoformat(),
+                    'description': outra.description,
+                    'amount': dinheiro(outra.amount),
+                    'category_name': outra.category.name if outra.category_id else None,
+                }
+                for outra in depois
+            ],
+        }
+    return resultado
+
+
+def _recusar(mensagem):
+    raise ValidationError({'outflows': [mensagem]})
+
+
+def _valor_da_partilha(bruto):
+    """O valor de uma partilha: um número com até dois decimais e maior que zero; senão, 400 (AD-065)."""
+    if isinstance(bruto, bool) or not isinstance(bruto, (str, int, float, Decimal)):
+        _recusar(VALOR_DA_PARTILHA)
+    try:
+        valor = Decimal(str(bruto))
+    except (InvalidOperation, ValueError):
+        _recusar(VALOR_DA_PARTILHA)
+    if not valor.is_finite() or valor <= 0 or valor != valor.quantize(CENTAVO):
+        _recusar(VALOR_DA_PARTILHA)
+    return valor.quantize(CENTAVO)
+
+
+def _partilhas_do_pedido(saida, escolha, partes_por_id):
+    """
+    `[(parte, valor)]` de uma saída: o id da parte desconta a saída inteira e
+    a lista a reparte (AD-065). `None`, texto vazio e lista vazia não
+    descontam.
+    """
+    if escolha in (None, '', []):
+        return []
+    if not isinstance(escolha, list):
+        valido = isinstance(escolha, (str, int)) and not isinstance(escolha, bool)
+        parte = partes_por_id.get(str(escolha)) if valido else None
+        if parte is None:
+            _recusar(PARTE_NAO_ENCONTRADA)
+        return [(parte, saida.amount)]
+    partilhas, vistas = [], set()
+    for linha in escolha:
+        parte = partes_por_id.get(str(linha.get('part'))) if isinstance(linha, dict) else None
+        if parte is None:
+            _recusar(PARTE_NAO_ENCONTRADA)
+        if parte.pk in vistas:
+            _recusar(PARTE_REPETIDA)
+        vistas.add(parte.pk)
+        partilhas.append((parte, _valor_da_partilha(linha.get('amount'))))
+    if sum((valor for _, valor in partilhas), ZERO) > saida.amount:
+        _recusar(SOMA_ACIMA_DA_SAIDA)
+    return partilhas
+
+
 def escolhidas(saidas, partes, pedido):
     """
-    Confere `pedido` (`{id da saída: id da parte | None}`) e devolve
-    `[(saida, parte)]` das saídas descontadas, na ordem de `saidas`
-    (SALARIO-66, SALARIO-69). As saídas fora do pedido ou com `None` não são
-    descontadas.
+    Confere `pedido` (`{id da saída: id da parte | None | [{part, amount}]}`)
+    e devolve `[(saida, [(parte, valor)])]` das saídas descontadas, na ordem
+    de `saidas` (SALARIO-66, SALARIO-69, AD-065). As saídas fora do pedido,
+    com `None` ou com a lista vazia não são descontadas.
     """
-    pedido = {str(chave): (str(valor) if valor not in (None, '') else None) for chave, valor in (pedido or {}).items()}
+    pedido = {str(chave): valor for chave, valor in (pedido or {}).items()}
     por_id = {str(saida.pk): saida for saida in saidas}
     if set(pedido) - set(por_id):
-        raise ValidationError({'outflows': [SAIDA_NAO_ENCONTRADA]})
+        _recusar(SAIDA_NAO_ENCONTRADA)
     partes_por_id = {str(parte.pk): parte for parte in partes}
-    if {valor for valor in pedido.values() if valor is not None} - set(partes_por_id):
-        raise ValidationError({'outflows': [PARTE_NAO_ENCONTRADA]})
-    return [
-        (saida, partes_por_id[pedido[str(saida.pk)]])
-        for saida in saidas if pedido.get(str(saida.pk)) is not None
-    ]
+    resultado = []
+    for saida in saidas:
+        partilhas = _partilhas_do_pedido(saida, pedido.get(str(saida.pk)), partes_por_id)
+        if partilhas:
+            resultado.append((saida, partilhas))
+    return resultado
+
+
+def partes_apontadas(pedido):
+    """Os ids, como texto, das partes que o pedido aponta, na saída inteira ou repartida."""
+    ids = set()
+    for escolha in (pedido or {}).values():
+        if isinstance(escolha, list):
+            ids |= {str(linha.get('part')) for linha in escolha if isinstance(linha, dict)}
+        elif escolha not in (None, ''):
+            ids.add(str(escolha))
+    return ids
+
+
+def repartida(pedido, saida):
+    """Se o pedido reparte a saída numa lista (AD-065)."""
+    return isinstance((pedido or {}).get(str(saida.pk)), list)
 
 
 def gastos_por_parte(descontadas):
-    """`{id da parte: soma das saídas descontadas nela}`."""
+    """`{id da parte: soma do que as saídas descontadas tiram dela}` (AD-065)."""
     gastos = {}
-    for saida, parte in descontadas:
-        gastos[str(parte.pk)] = gastos.get(str(parte.pk), ZERO) + saida.amount
+    for _, partilhas in descontadas:
+        for parte, valor in partilhas:
+            gastos[str(parte.pk)] = gastos.get(str(parte.pk), ZERO) + valor
     return gastos
 
 
-def saida_em_json(saida, sugerida, destino, escolhida):
-    """Uma saída na revisão (SALARIO-64, SALARIO-65, SALARIO-71)."""
+def saida_em_json(saida, sugerida, destino, partilhas=(), repartida=False, depois=None):
+    """
+    Uma saída na revisão (SALARIO-64, SALARIO-65, SALARIO-71, AD-065):
+    `part_id` é a parte da saída descontada inteira, `split` a repartição do
+    pedido e `after_transfer` a ajuda da transferência para outra conta.
+    """
+    inteira = partilhas[0][0] if partilhas and not repartida else None
     return {
         'id': str(saida.pk),
         'date': data_da_saida(saida).isoformat(),
@@ -202,5 +333,9 @@ def saida_em_json(saida, sugerida, destino, escolhida):
         'destination_name': destino,
         'category_name': saida.category.name if saida.category_id else None,
         'suggested_part_id': str(sugerida.pk) if sugerida is not None else None,
-        'part_id': str(escolhida.pk) if escolhida is not None else None,
+        'part_id': str(inteira.pk) if inteira is not None else None,
+        'split': [
+            {'part_id': str(parte.pk), 'amount': dinheiro(valor)} for parte, valor in partilhas
+        ] if repartida else [],
+        'after_transfer': depois,
     }

@@ -7,8 +7,9 @@ Gestão do salário (AD-026, AD-053).
 - `DivisaoDoSalario`: uma por recebimento dividido, com a chave da tentativa
   (AD-007) e a marca de desfeita.
 - `ItemDaDivisao`: o que cada parte gerou na divisão.
-- `SaidaDescontada`: cada saída da conta do salário descontada de uma parte
-  na divisão (AD-057).
+- `SaidaDescontada`: cada saída da conta do salário descontada na divisão
+  (AD-057), com `PartilhaDaSaida` dizendo quanto dela sai de cada parte
+  (AD-065).
 - `CategoriaNaParte`: o mapa de categorias nas partes do plano (PLANO-01 a
   PLANO-06).
 - `PlanoDoMes`, `PrevistoAjustado` e `GastoPlanejado`: o plano de um mês, o
@@ -121,8 +122,8 @@ class ItemDaDivisao(models.Model):
     """
     O que uma parte gerou na divisão: o valor da parte e, quando gerou
     transação, as duas pernas da transferência ou do aporte (SALARIO-32,
-    SALARIO-35). Com saídas descontadas (`saidas`), a transação leva o valor
-    menos a soma delas, sem ficar abaixo de zero (SALARIO-66).
+    SALARIO-35). Com saídas descontadas (`partilhas`, AD-065), a transação leva
+    o valor menos a soma delas, sem ficar abaixo de zero (SALARIO-66).
     """
     divisao = models.ForeignKey(DivisaoDoSalario, on_delete=models.CASCADE, related_name='itens')
     ordem = models.PositiveIntegerField()
@@ -146,17 +147,21 @@ class ItemDaDivisao(models.Model):
 
 class SaidaDescontada(models.Model):
     """
-    Uma saída da conta do salário descontada de uma parte na divisão
-    (SALARIO-66, SALARIO-68, AD-057). `transacao_ref` guarda o id da saída
-    mesmo depois de ela ser excluída; a restrição única parcial deixa cada
-    saída em no máximo uma divisão ativa, e o desfazer marca `ativa` como
-    falso, liberando a saída (SALARIO-70).
+    Uma saída da conta do salário descontada na divisão (SALARIO-66,
+    SALARIO-68, AD-057). As partes de onde ela sai e quanto sai de cada uma
+    ficam em `PartilhaDaSaida` (AD-065); `valor` é a soma das partilhas, que
+    não passa do valor da saída, e `valor_da_saida` é o valor dela na
+    geração. `transacao_ref` guarda o id da saída mesmo
+    depois de ela ser excluída; a restrição única parcial deixa cada saída em
+    no máximo uma divisão ativa, e o desfazer marca `ativa` como falso,
+    liberando a saída inteira (SALARIO-70).
     """
     divisao = models.ForeignKey(DivisaoDoSalario, on_delete=models.CASCADE, related_name='saidas')
-    item = models.ForeignKey(ItemDaDivisao, on_delete=models.CASCADE, related_name='saidas')
     transacao = models.ForeignKey('transactions.Transaction', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
     transacao_ref = models.UUIDField(db_index=True)
     valor = models.DecimalField(max_digits=15, decimal_places=2)
+    # O valor da saída quando ela foi descontada, para saber se ela mudou (SALARIO-77)
+    valor_da_saida = models.DecimalField(max_digits=15, decimal_places=2)
     ativa = models.BooleanField(default=True)
 
     class Meta:
@@ -170,6 +175,27 @@ class SaidaDescontada(models.Model):
 
     def __str__(self):
         return f'Saída descontada {self.pk}'
+
+
+class PartilhaDaSaida(models.Model):
+    """
+    Quanto de uma saída descontada sai de um item da divisão (AD-065). A
+    saída inteira num pote só tem uma partilha com o valor dela; a repartida,
+    uma por pote. Sai com a saída descontada, na cascata.
+    """
+    saida = models.ForeignKey(SaidaDescontada, on_delete=models.CASCADE, related_name='partilhas')
+    item = models.ForeignKey(ItemDaDivisao, on_delete=models.CASCADE, related_name='partilhas')
+    valor = models.DecimalField(max_digits=15, decimal_places=2)
+
+    class Meta:
+        ordering = ['pk']
+        constraints = [
+            models.UniqueConstraint(fields=['saida', 'item'], name='partilha_uma_por_item'),
+            models.CheckConstraint(condition=models.Q(valor__gt=0), name='partilha_com_valor'),
+        ]
+
+    def __str__(self):
+        return f'Partilha da saída {self.pk}'
 
 
 class CategoriaNaParte(models.Model):
