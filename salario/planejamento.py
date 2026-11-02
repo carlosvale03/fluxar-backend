@@ -304,6 +304,8 @@ def _categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano):
         anterior = do_mes_anterior.get(categoria.pk)
         linhas.append({
             'categoria': categoria, 'parte': mapa_do_plano.get(categoria.pk), 'media': media,
+            # O mês que ficou fora da média, com o maior gasto dele (AD-066)
+            'atipico': padroes.maior_gasto(usuario, categoria.pk, *media['atypical']) if media['atypical'] else None,
             'certos': lista, 'soma_dos_certos': soma_dos_certos, 'planejados': do_mes,
             'ajuste': ajuste, 'previsto': previsto, 'origem': origem,
             # O limite da Rota do mês anterior, quando muda o previsto (PMES-38)
@@ -350,6 +352,7 @@ def _categoria_em_json(linha):
         # A média do mês e os meses que a formam (PMES-35)
         'average': dinheiro(linha['media']['average']),
         'average_months': [{**m, 'spent': dinheiro(m['spent'])} for m in linha['media']['months']],
+        'atypical': linha['atipico'],
         'forecast_origin': linha['origem'],
         'last_month': linha['mes_anterior'],
         'certain_total': dinheiro(linha['soma_dos_certos']),

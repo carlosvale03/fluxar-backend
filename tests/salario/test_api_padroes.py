@@ -62,8 +62,9 @@ class ListaTests(ApiPadroesTestCase):
             'part': {'id': str(necessidades.pk), 'name': 'Necessidades'}, 'outside': False,
             'average': '234.00',
             'months': [
-                {'year': 2026, 'month': 8, 'spent': '300.00'}, {'year': 2026, 'month': 9, 'spent': '0.00'},
-                {'year': 2026, 'month': 10, 'spent': '401.00'},
+                {'year': 2026, 'month': 8, 'spent': '300.00', 'excluded': False},
+                {'year': 2026, 'month': 9, 'spent': '0.00', 'excluded': False},
+                {'year': 2026, 'month': 10, 'spent': '401.00', 'excluded': False},
             ],
         })
 

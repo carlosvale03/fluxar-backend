@@ -65,9 +65,9 @@ class MediaTests(PadroesTestCase):
         # 701 / 3 = 233,67, para cima no real inteiro
         self.assertEqual(media['average'], Decimal('234.00'))
         self.assertEqual(media['months'], [
-            {'year': 2026, 'month': 8, 'spent': Decimal('300.00')},
-            {'year': 2026, 'month': 9, 'spent': Decimal('0.00')},
-            {'year': 2026, 'month': 10, 'spent': Decimal('401.00')},
+            {'year': 2026, 'month': 8, 'spent': Decimal('300.00'), 'excluded': False},
+            {'year': 2026, 'month': 9, 'spent': Decimal('0.00'), 'excluded': False},
+            {'year': 2026, 'month': 10, 'spent': Decimal('401.00'), 'excluded': False},
         ])
         self.assertEqual(media['spent_months'], 2)
 
@@ -144,7 +144,7 @@ class MediaTests(PadroesTestCase):
         self.assertEqual(self.media(self.mercado)['average'], Decimal('120.00'))
 
     def test_sem_historico_a_media_e_zero(self):
-        self.assertEqual(self.media(self.mercado), {'average': Decimal('0.00'), 'months': [], 'spent_months': 0})
+        self.assertEqual(self.media(self.mercado), {'average': Decimal('0.00'), 'months': [], 'spent_months': 0, 'atypical': None})
 
     def test_dezembro_planejado_em_dezembro_recalcula_pela_janela_dele(self):
         despesa(self.a, '300.00', AGO, self.mercado)
@@ -179,16 +179,18 @@ class ConsultaTests(PadroesTestCase):
                 'part': {'id': str(necessidades.pk), 'name': 'Necessidades'}, 'outside': False,
                 'average': '234.00',
                 'months': [
-                    {'year': 2026, 'month': 8, 'spent': '300.00'}, {'year': 2026, 'month': 9, 'spent': '0.00'},
-                    {'year': 2026, 'month': 10, 'spent': '401.00'},
+                    {'year': 2026, 'month': 8, 'spent': '300.00', 'excluded': False},
+                    {'year': 2026, 'month': 9, 'spent': '0.00', 'excluded': False},
+                    {'year': 2026, 'month': 10, 'spent': '401.00', 'excluded': False},
                 ],
             },
             {
                 'category': str(self.pets.pk), 'category_name': 'Pets', 'part': None, 'outside': False,
                 'average': '0.00',
                 'months': [
-                    {'year': 2026, 'month': 8, 'spent': '0.00'}, {'year': 2026, 'month': 9, 'spent': '0.00'},
-                    {'year': 2026, 'month': 10, 'spent': '0.00'},
+                    {'year': 2026, 'month': 8, 'spent': '0.00', 'excluded': False},
+                    {'year': 2026, 'month': 9, 'spent': '0.00', 'excluded': False},
+                    {'year': 2026, 'month': 10, 'spent': '0.00', 'excluded': False},
                 ],
             },
         ])
@@ -214,3 +216,65 @@ class TabelasAntigasTests(PadroesTestCase):
 
         self.assertNotIn('salario_padraodegasto', tabelas)
         self.assertNotIn('salario_sugestaorecusada', tabelas)
+
+
+class MesAtipicoTests(PadroesTestCase):
+
+    # AD-066 ----------------------------------------------------------------
+
+    def test_outubro_acima_de_3_vezes_a_mediana_fica_fora_da_media(self):
+        despesa(self.a, '220.80', AGO, self.mercado)
+        despesa(self.a, '80.91', SET, self.mercado)
+        despesa(self.a, '23223.00', OUT, self.mercado, description='Moto')
+        despesa(self.a, '1340.45', date(2026, 10, 20), self.mercado, description='Revisão')
+
+        media = self.media(self.mercado)
+
+        # (220,80 + 80,91) / 2 = 150,855, para cima no real inteiro
+        self.assertEqual(media['average'], Decimal('151.00'))
+        self.assertEqual(
+            [(m['month'], m['spent'], m['excluded']) for m in media['months']],
+            [(8, Decimal('220.80'), False), (9, Decimal('80.91'), False), (10, Decimal('24563.45'), True)],
+        )
+        self.assertEqual((media['spent_months'], media['atypical']), (2, (2026, 10)))
+
+    def test_gasto_de_ate_3_vezes_a_mediana_continua_na_media(self):
+        despesa(self.a, '100.00', AGO, self.mercado)
+        despesa(self.a, '100.00', SET, self.mercado)
+        despesa(self.a, '300.00', OUT, self.mercado)
+
+        media = self.media(self.mercado)
+
+        self.assertEqual((media['average'], media['atypical']), (Decimal('167.00'), None))
+
+    def test_mediana_zero_nao_marca_mes_atipico(self):
+        # Histórico desde agosto, em outra categoria
+        despesa(self.a, '10.00', AGO, self.pets)
+        despesa(self.a, '5000.00', OUT, self.mercado)
+
+        media = self.media(self.mercado)
+
+        # Gasto em 1 dos 3 meses: sem média, e nenhum mês fora
+        self.assertEqual((media['average'], media['atypical']), (Decimal('0.00'), None))
+        self.assertEqual([m['excluded'] for m in media['months']], [False, False, False])
+
+    def test_sem_o_mes_atipico_um_mes_so_com_gasto_nao_da_media(self):
+        despesa(self.a, '100.00', AGO, self.mercado)
+        despesa(self.a, '5000.00', OUT, self.mercado)
+
+        media = self.media(self.mercado)
+
+        # Mediana 100: outubro fica fora, e só agosto tem gasto entre os outros dois
+        self.assertEqual((media['average'], media['atypical'], media['spent_months']), (Decimal('0.00'), (2026, 10), 1))
+
+    def test_sem_o_mes_atipico_vale_a_regra_dos_meses_com_gasto(self):
+        despesa(self.a, '100.00', AGO, self.mercado)
+        despesa(self.a, '100.00', SET, self.mercado)
+        despesa(self.a, '900.00', OUT, self.mercado)
+        despesa(self.a, '50.00', SET, self.pets)
+        despesa(self.a, '40.00', AGO, self.pets)
+        despesa(self.a, '500.00', OUT, self.pets)
+
+        self.assertEqual(self.media(self.mercado)['average'], Decimal('100.00'))
+        # Pets: mediana 50, outubro fora, (40 + 50) / 2 = 45
+        self.assertEqual(self.media(self.pets)['average'], Decimal('45.00'))

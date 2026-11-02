@@ -11,12 +11,17 @@ Média do mês por categoria (PMES-35, PMES-54, AD-063).
   os de `regras.despesas`, sem os ajustes de saldo (REL-03).
 - A média só vale com gasto em pelo menos 2 meses da janela, ou em todos
   com menos de 3 meses de histórico; nos outros casos é zero.
+- Mês atípico (AD-066): com os 3 meses na janela e a mediana dos gastos
+  mensais maior que zero, o mês com gasto acima de 3 vezes a mediana fica
+  fora da média, que passa a ser sobre os outros meses, com a mesma regra
+  de meses com gasto e o mesmo arredondamento. O mês fica marcado com
+  `excluded`, e o plano do mês mostra o maior gasto da categoria nele.
 - Não existe padrão salvo nem recusa: a média é recalculada a cada mês, e o
   painel "Padrões de gasto" só a mostra (PMES-54, PMES-55).
 """
 from decimal import ROUND_CEILING, Decimal
 
-from django.db.models import Min, Sum
+from django.db.models import Min, Q, Sum
 from django.db.models.functions import Coalesce
 
 from accounts.faturas import dia_no_mes, mes_anterior
@@ -29,6 +34,8 @@ from .models import CategoriaNaParte
 ZERO = Decimal('0.00')
 MESES_DA_MEDIA = 3
 MESES_COM_GASTO_PARA_A_MEDIA = 2
+# O mês com gasto acima dessa vez a mediana fica fora da média (AD-066)
+VEZES_A_MEDIANA = 3
 
 
 def categorias_principais(usuario):
@@ -82,24 +89,66 @@ def arredondar(media):
     return media.to_integral_value(rounding=ROUND_CEILING).quantize(CENTAVO)
 
 
+def mes_atipico(do_mes):
+    """
+    O item do mês com gasto acima de 3 vezes a mediana dos 3 meses, quando a
+    mediana é maior que zero, ou `None` (AD-066).
+    """
+    if len(do_mes) != MESES_DA_MEDIA:
+        return None
+    mediana = sorted(item['spent'] for item in do_mes)[MESES_DA_MEDIA // 2]
+    if mediana <= 0:
+        return None
+    maior = max(do_mes, key=lambda item: item['spent'])
+    return maior if maior['spent'] > VEZES_A_MEDIANA * mediana else None
+
+
 def medias(usuario, ano, mes):
     """
-    `{id da categoria principal: {average, months, spent_months}}` do mês
-    planejado: a média do mês (zero sem gasto suficiente), o gasto de cada mês
-    da janela e em quantos deles houve gasto (PMES-35).
+    `{id da categoria principal: {average, months, spent_months, atypical}}`
+    do mês planejado: a média do mês (zero sem gasto suficiente), o gasto de
+    cada mês da janela, com `excluded` no mês atípico, em quantos dos meses
+    da média houve gasto e o `(ano, mes)` atípico ou `None` (PMES-35, AD-066).
     """
     meses = _meses_com_historico(usuario, ano, mes)
     gastos = _gastos_por_mes(usuario, meses)
     minimo = MESES_COM_GASTO_PARA_A_MEDIA if len(meses) >= MESES_DA_MEDIA else len(meses)
     resultado = {}
     for categoria in categorias_principais(usuario):
-        do_mes = [{'year': a, 'month': m, 'spent': gastos.get((categoria.pk, a, m), ZERO)} for a, m in meses]
-        com_gasto = sum(1 for item in do_mes if item['spent'] > 0)
+        do_mes = [
+            {'year': a, 'month': m, 'spent': gastos.get((categoria.pk, a, m), ZERO), 'excluded': False}
+            for a, m in meses
+        ]
+        atipico = mes_atipico(do_mes)
+        if atipico is not None:
+            atipico['excluded'] = True
+        da_media = [item for item in do_mes if not item['excluded']]
+        com_gasto = sum(1 for item in da_media if item['spent'] > 0)
         media = ZERO
-        if meses and com_gasto >= minimo:
-            media = arredondar(sum((item['spent'] for item in do_mes), ZERO) / len(meses))
-        resultado[categoria.pk] = {'average': media, 'months': do_mes, 'spent_months': com_gasto}
+        if da_media and com_gasto >= minimo:
+            media = arredondar(sum((item['spent'] for item in da_media), ZERO) / len(da_media))
+        resultado[categoria.pk] = {
+            'average': media, 'months': do_mes, 'spent_months': com_gasto,
+            'atypical': (atipico['year'], atipico['month']) if atipico is not None else None,
+        }
     return resultado
+
+
+def maior_gasto(usuario, categoria_id, ano, mes):
+    """
+    `{year, month, description, amount}` do maior gasto da categoria e das
+    subcategorias dela no mês, pelas mesmas despesas da média (AD-066).
+    """
+    inicio, fim = regras.limites_do_mes(ano, mes)
+    maior = (
+        regras.despesas(usuario, inicio, fim)
+        .filter(Q(category_id=categoria_id) | Q(category__parent_id=categoria_id))
+        .order_by('-amount', 'report_date', 'pk')
+        .first()
+    )
+    if maior is None:
+        return None
+    return {'year': ano, 'month': mes, 'description': maior.description, 'amount': dinheiro(maior.amount)}
 
 
 def consulta(usuario, ano, mes):

@@ -11,7 +11,7 @@ from decimal import Decimal
 from budgets.models import Budget
 from salario import entradas, planejamento
 from salario.models import CategoriaNaParte, GestaoDoSalario, PrevistoAjustado
-from transactions.models import ClasseDeDespesa
+from transactions.models import Category, ClasseDeDespesa
 
 from .base import SalarioTestCase, categoria, despesa, distribuir, hoje_em, receita
 from .test_ids_das_partes import seis_potes
@@ -65,9 +65,9 @@ class PrevistoTests(PrevistoTestCase):
         self.assertEqual(mercado['forecast_origin'], 'media')
         self.assertEqual(mercado['average'], '234.00')
         self.assertEqual(mercado['average_months'], [
-            {'year': 2026, 'month': 8, 'spent': '300.00'},
-            {'year': 2026, 'month': 9, 'spent': '0.00'},
-            {'year': 2026, 'month': 10, 'spent': '401.00'},
+            {'year': 2026, 'month': 8, 'spent': '300.00', 'excluded': False},
+            {'year': 2026, 'month': 9, 'spent': '0.00', 'excluded': False},
+            {'year': 2026, 'month': 10, 'spent': '401.00', 'excluded': False},
         ])
         self.assertNotIn('pattern', mercado)
 
@@ -150,7 +150,25 @@ class PrevistoTests(PrevistoTestCase):
         despesa(self.a, '90.00', date(2026, 11, 25), academia, status='PENDING')
         self.rota(self.mercado, '200.00', mes=11)
 
-        self.assertEqual(self.montar()['apply_preview'], {'create': 2, 'update': 1})
+        # Academia, criada depois do mapa, está "A distribuir" e não vira Rota (AD-066)
+        self.assertEqual(self.montar()['apply_preview'], {'create': 1, 'update': 1})
+
+    # Mês atípico (AD-066) -----------------------------------------------------
+
+    def test_mes_atipico_fica_fora_do_previsto_e_avisa_com_o_maior_gasto(self):
+        transporte = Category.objects.get(user=self.a.usuario, name='Transporte', type='EXPENSE')
+        onibus = categoria(self.a, 'Ônibus', mae=transporte)
+        despesa(self.a, '220.80', AGO, transporte)
+        despesa(self.a, '80.91', SET, onibus)
+        despesa(self.a, '23223.00', OUT, transporte, description='Moto')
+        despesa(self.a, '1340.45', date(2026, 10, 20), onibus, description='Passes')
+
+        linha = self.categoria_no(self.montar(), 'Transporte')
+
+        self.assertEqual((linha['average'], linha['forecast']), ('151.00', '151.00'))
+        self.assertEqual([m['excluded'] for m in linha['average_months']], [False, False, True])
+        self.assertEqual(linha['atypical'], {'year': 2026, 'month': 10, 'description': 'Moto', 'amount': '23223.00'})
+        self.assertIsNone(self.categoria_no(self.montar(), 'Mercado')['atypical'])
 
     # Ícone e cor da categoria (PMES-59) --------------------------------------
 
