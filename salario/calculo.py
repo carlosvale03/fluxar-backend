@@ -64,6 +64,9 @@ class ItemCalculado:
     gasto: Decimal = ZERO
     transferir: Decimal = ZERO
     passou: Decimal = ZERO
+    # As contas do pote que recebem, `[(conta, valor)]` com a primeira conta
+    # na frente, quando o que ele transfere é repartido entre elas (AD-068)
+    contas: Any = None
 
 
 @dataclass

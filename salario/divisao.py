@@ -36,6 +36,14 @@ O destino da entrada do mês decide as partes (AD-066):
   para a primeira conta do pote (ou aportado na meta dele).
 - "Tudo para" um pote, numa conta dele: nada a dividir; a revisão e a
   geração recebem 400 no campo `receipt`.
+
+Para qual conta do pote (AD-068): o que o pote transfere, já sem as saídas,
+completa primeiro as contas a mais, na ordem, até o que cabe em cada uma no
+mês da entrada (o previsto das categorias dela menos o que já chegou nela);
+o resto vai para a primeira conta. Cada conta que recebe vira um item da
+divisão; o da primeira conta leva as saídas descontadas e os ajustes, que
+continuam por pote. O pote que tem a conta da entrada continua sem
+transferência: o dinheiro já está nele.
 """
 import copy
 import logging
@@ -60,9 +68,11 @@ from reports.regras import limites_do_mes, mes_atual
 from transactions.models import Transaction
 from transactions.services import TransactionService
 
-from . import plano, saidas
+from . import entradas, planejamento, plano, saidas
 from .calculo import ZERO, AjustesAcimaDoRecebido, contas_do_pote, dividir
-from .models import CONTA, FIXO, META, DivisaoDoSalario, EntradaDoMes, ItemDaDivisao, PartilhaDaSaida, SaidaDescontada
+from .models import (
+    CONTA, FIXO, META, DivisaoDoSalario, EntradaDoMes, ItemDaDivisao, PartilhaDaSaida, PlanoDoMes, SaidaDescontada,
+)
 from .serializers import conta_disponivel, meta_disponivel
 
 logger = logging.getLogger(__name__)
@@ -224,7 +234,84 @@ def calcular_com_saidas(usuario, recebimento, ajustes=None, pedido=None, geracao
     lista = list(saidas.elegiveis(usuario, recebimento))
     descontadas = saidas.escolhidas(lista, partes, pedido)
     resultado = calcular(usuario, recebimento, ajustes, partes=partes, gastos=saidas.gastos_por_parte(descontadas))
+    repartir_nas_contas(resultado, a_completar_nas_contas(usuario, recebimento, resultado))
     return partes, lista, descontadas, resultado
+
+
+def _extras(parte):
+    """As contas a mais do pote gravado, na ordem (AD-066)."""
+    if parte.tipo_de_destino != CONTA or getattr(parte, 'pk', None) is None or not hasattr(parte, 'contas_extras'):
+        return []
+    return list(parte.contas_extras.all())
+
+
+def mes_da_entrada(recebimento):
+    """O mês que a entrada paga (AD-060); a receita que não é entrada de um mês fica no mês atual."""
+    entrada = EntradaDoMes.objects.filter(transacao_id=recebimento.pk).select_related('plano').first()
+    return (entrada.plano.ano, entrada.plano.mes) if entrada is not None else mes_atual()
+
+
+def a_completar_nas_contas(usuario, recebimento, resultado):
+    """
+    `{(id do pote, id da conta a mais como texto): quanto falta}` no mês da
+    entrada (AD-068): o previsto das categorias da conta menos o que já
+    chegou nela, sem ficar abaixo de zero. Só calcula o plano do mês quando
+    um pote que transfere tem contas a mais e há categoria com conta.
+    """
+    if not any(item.gera_transacao and _extras(item.parte) for item in resultado.itens):
+        return {}
+    gestao = plano.gestao_de(usuario)
+    escolhidas = planejamento.contas_escolhidas(gestao)
+    if not escolhidas:
+        return {}
+    ano, mes = mes_da_entrada(recebimento)
+    todas = plano.partes_do_plano(usuario, gestao)
+    plano_do_mes = PlanoDoMes.objects.filter(gestao=gestao, ano=ano, mes=mes).first()
+    linhas = planejamento.categorias_do_mes(usuario, plano_do_mes, ano, mes, planejamento.mapa(usuario, gestao, todas))
+    previstos = planejamento.previsto_nas_contas(linhas, escolhidas, todas)
+    if not previstos:
+        return {}
+    _, origem, lista = planejamento.total_do_mes(usuario, ano, mes, plano_do_mes)
+    destinos = entradas.destinos_do_total(usuario, ano, mes, origem, lista, todas)
+    _, _, transferidos = planejamento.dividido_aos_potes(lista)
+    recebidos = planejamento.recebido_nas_contas(lista, destinos, transferidos)
+    return {chave: max(ZERO, previsto - recebidos.get(chave, ZERO)) for chave, previsto in previstos.items()}
+
+
+def repartir_nas_contas(resultado, faltam):
+    """
+    Reparte o que cada pote transfere entre as contas dele (AD-068): as
+    contas a mais, na ordem, até o que falta em cada uma; o resto, na
+    primeira. Grava `item.contas` só quando alguma conta a mais recebe.
+    """
+    for item in resultado.itens:
+        item.contas = None
+        if not item.gera_transacao:
+            continue
+        resto, nas_extras = item.transferir, []
+        for extra in _extras(item.parte):
+            valor = min(resto, faltam.get((item.parte.pk, str(extra.conta_id)), ZERO))
+            if valor > 0:
+                nas_extras.append((extra.conta, valor))
+                resto -= valor
+        if nas_extras:
+            item.contas = [(item.parte.conta, resto)] + nas_extras
+
+
+def contas_do_item(item):
+    """
+    `[(conta, valor da parte na conta, transfere, primeira)]` do item: um só
+    sem repartição; repartido, a primeira conta fica com o valor do pote
+    menos o das contas a mais e leva as saídas descontadas (AD-068).
+    """
+    parte = item.parte
+    if not item.contas:
+        conta = parte.conta if parte.tipo_de_destino == CONTA else None
+        return [(conta, item.valor, item.transferir, True)]
+    (primeira, resto), *extras = item.contas
+    nas_extras = sum((valor for _, valor in extras), ZERO)
+    na_primeira = [(primeira, item.valor - nas_extras, resto, True)]
+    return na_primeira + [(conta, valor, valor, False) for conta, valor in extras]
 
 
 def valores_do_item(gasto, transferir, passou):
@@ -232,18 +319,37 @@ def valores_do_item(gasto, transferir, passou):
     return {'spent': dinheiro(gasto), 'transfer': dinheiro(transferir), 'exceeded': dinheiro(passou)}
 
 
+def itens_da_revisao(item, origem):
+    """
+    As linhas da revisão de um pote: uma só, ou uma por conta que recebe,
+    juntas e na ordem das contas (AD-068). Cada linha diz a conta
+    (`account_name`) e o pote (`part_id`); a soma dos `amount` é o valor do
+    pote, e só a da primeira conta tem as saídas, a redução e o ajuste.
+    """
+    base = {**plano.item_em_json(item), 'origin_account': origem}
+    linhas = []
+    for conta, valor, transfere, primeira in contas_do_item(item):
+        linha = {
+            **base, 'account_name': conta.name if conta is not None else None,
+            **valores_do_item(item.gasto, transfere, item.passou),
+        }
+        if item.contas:
+            linha.update({
+                'amount': dinheiro(valor), 'destination_name': conta.name,
+                'generates_transaction': transfere > 0,
+            })
+            if not primeira:
+                linha.update({'reduced': False, 'adjusted': False, **valores_do_item(ZERO, transfere, ZERO)})
+        linhas.append(linha)
+    return linhas
+
+
 def revisao_em_json(recebimento, divisao, data, saidas_em_json=()):
     """O corpo de `POST /salary/divisions/preview/` (SALARIO-29, SALARIO-64 a SALARIO-67)."""
     origem = {'id': str(recebimento.account_id), 'name': recebimento.account.name}
     return {
         'receipt': recebimento_em_json(recebimento),
-        'items': [
-            {
-                **plano.item_em_json(item), 'origin_account': origem,
-                **valores_do_item(item.gasto, item.transferir, item.passou),
-            }
-            for item in divisao.itens
-        ],
+        'items': [linha for item in divisao.itens for linha in itens_da_revisao(item, origem)],
         'outflows': list(saidas_em_json),
         'total': dinheiro(divisao.total),
         'free': dinheiro(divisao.livre),
@@ -321,27 +427,30 @@ def conferir_partes(resultado, descontadas=()):
     for item in resultado.itens:
         if item.gera_transacao and not destino_disponivel(item.parte):
             raise ValidationError({'detail': DESTINO_NAO_DISPONIVEL.format(nome=item.parte.nome)})
+        # As contas a mais que recebem também precisam estar ativas (AD-068)
+        if any(not conta_disponivel(conta) for conta, _ in (item.contas or ())[1:]):
+            raise ValidationError({'detail': DESTINO_NAO_DISPONIVEL.format(nome=item.parte.nome)})
     if not any(item.gera_transacao for item in resultado.itens) and not descontadas:
         raise ValidationError({'detail': NADA_A_GERAR})
 
 
-def _gerar_item(usuario, recebimento, item, data, divisao):
+def _gerar_item(usuario, recebimento, parte, conta, valor, data, divisao):
     """
-    Cria a transferência ou o aporte da parte com o que ela ainda transfere
-    depois das saídas descontadas (SALARIO-66), efetivado e com a data
-    `data`, e marca as duas pernas com a divisão (SALARIO-32, SALARIO-35).
-    Devolve `(saida, entrada, transfer_id)`.
+    Cria a transferência para a `conta` do pote, ou o aporte na meta dele,
+    com o `valor` que ele ainda transfere depois das saídas descontadas
+    (SALARIO-66, AD-068), efetivado e com a data `data`, e marca as duas
+    pernas com a divisão (SALARIO-32, SALARIO-35). Devolve
+    `(saida, entrada, transfer_id)`.
     """
-    parte = item.parte
     descricao = DESCRICAO.format(nome=parte.nome)
     if parte.tipo_de_destino == CONTA:
         transfer_id = TransactionService.create_transfer(
-            user=usuario, account_from=recebimento.account, account_to=parte.conta,
-            amount=item.transferir, date=data, description=descricao,
+            user=usuario, account_from=recebimento.account, account_to=conta,
+            amount=valor, date=data, description=descricao,
         )
     else:
         try:
-            GoalService.aportar(parte.meta, item.transferir, data, account=recebimento.account, description=descricao)
+            GoalService.aportar(parte.meta, valor, data, account=recebimento.account, description=descricao)
         except DjangoValidationError as erro:
             raise ValidationError({'detail': erro.messages[0]})
         registro = GoalDeposit.objects.filter(goal_id=parte.meta_id, account_id=recebimento.account_id).latest('pk')
@@ -391,16 +500,21 @@ def gerar(usuario, recebimento_id, chave=None, ajustes=None, pedido=None, total_
                 conta_de_origem_id=recebimento.account_id, chave=chave, valor_recebido=recebimento.amount,
                 total=resultado.total, livre=resultado.livre,
             )
-            registros = {}
-            for ordem, item in enumerate(resultado.itens):
+            # Um item por conta que recebe; o da primeira conta leva as saídas (AD-068)
+            registros, a_gerar = {}, []
+            for item in resultado.itens:
                 parte = item.parte
-                registros[parte.pk] = ItemDaDivisao.objects.create(
-                    divisao=divisao, ordem=ordem, parte_id=parte.pk, nome_da_parte=parte.nome,
-                    tipo_de_destino=parte.tipo_de_destino or '',
-                    conta=parte.conta if parte.tipo_de_destino == CONTA else None,
-                    meta=parte.meta if parte.tipo_de_destino == META else None,
-                    valor=item.valor, reduzida=item.reduzida,
-                )
+                for conta, valor, transfere, primeira in contas_do_item(item):
+                    registro = ItemDaDivisao.objects.create(
+                        divisao=divisao, ordem=len(a_gerar), parte_id=parte.pk, nome_da_parte=parte.nome,
+                        tipo_de_destino=parte.tipo_de_destino or '',
+                        conta=conta if parte.tipo_de_destino == CONTA else None,
+                        meta=parte.meta if parte.tipo_de_destino == META else None,
+                        valor=valor, reduzida=item.reduzida and primeira,
+                    )
+                    if primeira:
+                        registros[parte.pk] = registro
+                    a_gerar.append((registro, parte, conta, transfere if item.gera_transacao else ZERO))
             # As saídas descontadas e quanto sai de cada parte (SALARIO-68, AD-065)
             gravadas = SaidaDescontada.objects.bulk_create([
                 SaidaDescontada(
@@ -426,12 +540,11 @@ def gerar(usuario, recebimento_id, chave=None, ajustes=None, pedido=None, total_
 
     data = hoje()
     geradas = 0
-    for item in resultado.itens:
-        if not item.gera_transacao:
+    for registro, parte, conta, transfere in a_gerar:
+        if transfere <= 0:
             continue
-        registro = registros[item.parte.pk]
         registro.transacao_saida, registro.transacao_entrada, registro.transfer_id = _gerar_item(
-            usuario, recebimento, item, data, divisao,
+            usuario, recebimento, parte, conta, transfere, data, divisao,
         )
         registro.save(update_fields=['transacao_saida', 'transacao_entrada', 'transfer_id'])
         geradas += 1
@@ -694,7 +807,9 @@ def divisao_em_json(divisao):
         },
         'items': [
             {
+                'part_id': str(item.parte_id) if item.parte_id else None,
                 'name': item.nome_da_parte,
+                'account_name': item.conta.name if item.conta is not None else None,
                 'destination_type': item.tipo_de_destino or None,
                 'destination_name': plano.nome_do_destino(item.tipo_de_destino, item.conta, item.meta),
                 'amount': dinheiro(item.valor),
