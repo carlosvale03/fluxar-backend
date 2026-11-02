@@ -443,8 +443,8 @@ T23 → T24
 
 **Done when**:
 
-- [ ] `npx tsc --noEmit -p . --incremental false` sem erros
-- [ ] Fixtures de `tests/salario/dados.ts` atualizadas para o corpo novo, com a suíte existente passando
+- [x] `npx tsc --noEmit -p . --incremental false` sem erros
+- [x] Fixtures de `tests/salario/dados.ts` atualizadas para o corpo novo, com a suíte existente passando
 
 **Tests**: none
 **Gate**: quick (frontend)
@@ -471,14 +471,14 @@ T23 → T24
 
 **Done when**:
 
-- [ ] Testes:
+- [x] Testes:
   - lista em ordem de data decrescente com data, descrição, conta, categoria e valor;
   - marcar e desmarcar muda a soma na hora;
   - confirmar envia os ids marcados;
   - a entrada de outro mês aparece desabilitada com "Conta em outubro de 2026";
   - o 400 da corrida aparece no Sonner e a lista é relida;
   - mês passado sem caixas habilitadas.
-- [ ] Gate check passes: `npx vitest run tests/salario`
+- [x] Gate check passes: `npx vitest run tests/salario`
 
 **Tests**: unit
 **Gate**: quick (frontend)
@@ -505,7 +505,7 @@ T23 → T24
 
 **Done when**:
 
-- [ ] Testes, um para cada origem:
+- [x] Testes, um para cada origem:
   - **`sugestao`:** R$ 4.437,00 com o aviso;
   - **`entradas`:** a lista de entradas;
   - **`informado`:** o valor;
@@ -514,7 +514,7 @@ T23 → T24
   Mais dois:
   - a dica da média aparece e o total não é a média;
   - "O valor esperado deixou de contar porque o mês já tem entradas." aparece com `expected_ignored`.
-- [ ] Gate check passes: `npx vitest run tests/salario`
+- [x] Gate check passes: `npx vitest run tests/salario`
 
 **Tests**: unit
 **Gate**: quick (frontend)
@@ -540,14 +540,14 @@ T23 → T24
 
 **Done when**:
 
-- [ ] Testes:
+- [x] Testes:
   - abre com os potes na ordem e o atual marcado;
   - clicar em Diversão envia `{category, part}`;
   - "Fora dos potes" envia `part: null`;
   - o toast aparece;
   - escolher pelo teclado com setas e Enter funciona;
   - o erro mantém o pote anterior marcado.
-- [ ] Gate check passes: `npx vitest run tests/salario`
+- [x] Gate check passes: `npx vitest run tests/salario`
 
 **Tests**: unit
 **Gate**: quick (frontend)
@@ -573,7 +573,7 @@ T23 → T24
 
 **Done when**:
 
-- [ ] Testes:
+- [x] Testes:
   - título com a quantidade;
   - ordem com previsto primeiro;
   - "Sugerido: Necessidades" e "Aceitar" gravam o pote;
@@ -582,7 +582,7 @@ T23 → T24
   - "Aceitar sugestões" chama a rota e relê o plano;
   - clicar no nome abre a `EscolhaDoPote`;
   - sem categorias, o grupo não aparece.
-- [ ] Gate check passes: `npx vitest run tests/salario`
+- [x] Gate check passes: `npx vitest run tests/salario`
 
 **Tests**: unit
 **Gate**: quick (frontend)
@@ -610,7 +610,7 @@ T23 → T24
 
 **Done when**:
 
-- [ ] Testes:
+- [x] Testes:
   - o quadrado usa a cor e o ícone da categoria, e a inicial sem ícone;
   - cada origem mostra o texto exato ("Média de ago a out", "Certos do mês", "Ajustado neste mês", "Sem média: gasto em menos de 2 dos 3 meses");
   - "Usar R$ 250,00 de outubro" aparece com `last_month` e chama o ajuste com 250.00, e não aparece sem ele;
@@ -619,8 +619,8 @@ T23 → T24
   - "Mudar de pote" abre a escolha;
   - os certos por origem e o aviso de certos acima do previsto continuam;
   - mês passado sem campos editáveis.
-- [ ] `categoria-do-plano.test.tsx` atualizado para o layout novo, sem perder os casos de PLANO-21, PLANO-24 e PLANO-32
-- [ ] Gate check passes: `npx vitest run tests/salario`
+- [x] `categoria-do-plano.test.tsx` atualizado para o layout novo, sem perder os casos de PLANO-21, PLANO-24 e PLANO-32
+- [x] Gate check passes: `npx vitest run tests/salario`
 
 **Tests**: unit
 **Gate**: quick (frontend)
