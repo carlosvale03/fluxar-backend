@@ -508,14 +508,27 @@
 
 ## Handoff
 
-- **Feature**: `planejamento-das-partes` concluída, nos dois repositórios
-- **Phase / Task**: Execute concluído (T1 a T19) e verificado: `validation.md` com PASS na iteração 4 (a 4ª rodou com autorização do usuário, além do limite de 3); 37 de 37 ACs com teste; sensor final com 6 de 6 mutações de comportamento mortas
-- **Completed**: modelos do planejamento (padrões, recusas, mapa de categorias, plano do mês, ajustes e gastos planejados); `salvar_plano` mantém os ids das partes (AD-059); padrões sugeridos pelo histórico; mapa inicial por classe e nome; total do mês e certos; montagem do plano com previsto, livre, excesso e grupo "Sem parte" (com `without_forecast`); aplicação nas Rotas (AD-058); ajuste, gastos planejados, realizado e desvio; 11 rotas da API; seção "Plano do mês" na Partilha com padrões de gasto, linha de categoria, cartão da parte, gasto planejado e aviso de certos acima do previsto; backend com 1728 testes e frontend com 677
+- **Feature**: `plano-do-mes-intuitivo` concluída, nos dois repositórios
+- **Phase / Task**: Execute concluído (T1 a T26; a T2 foi dispensada porque `Category.created_at` já existia) e verificado: `validation.md` com PASS na 1ª iteração; 62 de 62 ACs com evidência; sensor leve com 4 de 4 mutações mortas
+- **Completed**:
+  - **Entradas do mês:** escolhidas pelo usuário (AD-060); uma receita conta para um mês só.
+  - **Categorias:** "A distribuir" e "Fora dos potes" (AD-061), com o aceite das sugestões de pote.
+  - **Previsto:** a média recalculada todo mês, sem padrão salvo (AD-063), e o botão "Usar R$ X de {mês}".
+  - **Tela nova do Plano do mês:** etapas, fluxo do salário, potes com nível, quadrado de categoria e barra de ação fixa, seguindo a seção 7.1 do `DESIGN.md` do frontend.
+  - **Assistente da primeira vez.**
+  - **Prévia do "Seu plano":** usa o salário do mês.
+  - **Textos:** "pote" no lugar de "parte" na Partilha.
+  - **Gates:** backend com 1792 testes e frontend com 765, tsc, lint sem erros novos (108 antigos) e build.
 - **In-progress** (file:line): nenhum
-- **Deploy**: migração `salario.0003_planejamento_das_partes` (já aplicada no banco local)
-- **Observações do verificador (Minor, não aplicadas)**: a ordem alfabética das opções de categoria, o rótulo "Valor que você informou" e a guarda contra resposta atrasada de outro mês não têm teste que discrimine (sem AC); uma Rota zerada na tela de Rotas só é excluída na próxima aplicação do plano
-- **Ideias de UX vistas no navegador**: no início do mês todas as categorias mostram "Desvio de −100%" (esconder o desvio sem gasto ou comparar com o esperado até a data); aceitar as sugestões de padrão uma a uma é cansativo ("Aceitar todas")
-- **Next step**: o usuário faz o push das duas branches `feat/planejamento-das-partes` e abre os PRs para a `development`, começando pelo backend
+- **Deploy**: migrações `salario.0004_entradas_do_mes` e `salario.0005_remove_padroes_salvos`, já aplicadas no banco local. A 0005 apaga as tabelas de padrões salvos e de recusas.
+- **Dependência**: as branches desta feature saem da `feat/planejamento-das-partes`. O PR do planejamento das partes entra primeiro na `development`.
+- **Lacunas menores do verificador (não aplicadas)**:
+  - testes de CSS: `sticky` da barra de ação, altura mínima de 56px da linha e foco visível na lista de potes;
+  - mover uma categoria e conferir em outro mês;
+  - "Adicionar categorias" num pote com categorias;
+  - categoria desativada fora de `to_distribute`.
+- **Ideias registradas no `PRODUCT.md` do frontend**: livre por dia até o próximo salário, ritmo de gasto, fluxo do dinheiro na Ponte de Comando e quadrado de categoria nas outras listas.
+- **Next step**: o usuário faz o push das duas branches `feat/plano-do-mes-intuitivo` e abre os PRs para a `development`, depois dos PRs do planejamento das partes
 - **Blockers**: nenhum
 - **Uncommitted files**: nenhum
-- **Branch**: feat/planejamento-das-partes (backend e frontend)
+- **Branch**: feat/plano-do-mes-intuitivo (backend e frontend)
