@@ -24,8 +24,8 @@ Saídas desde o salário (SALARIO-64 a SALARIO-69, SALARIO-75, AD-057, AD-065).
   parte cuja referência é a classe efetiva da categoria (as classes padrão
   Essencial e Dispensável, AD-052); o destino da compra é o nome do cartão.
   Transferência: a primeira parte
-  com destino na meta do aporte ligado a ela ou na conta da perna de
-  entrada. Nos demais casos, nenhuma. A revisão passa só as partes com valor
+  com destino na meta do aporte ligado a ela ou o pote dono da conta da
+  perna de entrada, como primeira conta ou conta a mais (AD-066). Nos demais casos, nenhuma. A revisão passa só as partes com valor
   calculado maior que zero, para a sugestão nunca apontar para uma parte
   zerada.
 - `escolhidas`: confere o `outflows` da requisição, `{id da saída: id da
@@ -54,7 +54,8 @@ from transactions.classes import mapa_de_classes
 from transactions.models import Transaction
 
 from . import planejamento, plano
-from .models import CONTA, META, SaidaDescontada
+from .calculo import contas_do_pote
+from .models import META, SaidaDescontada
 from .referencias import referencia_da_classe
 
 TIPOS_DE_SAIDA = ('EXPENSE', 'TRANSFER_OUT', 'INVOICE_PAYMENT')
@@ -189,7 +190,8 @@ def sugestoes(usuario, saidas, partes):
             elif conta is not None:
                 destino = conta[1]
             if sugerida is None and conta is not None:
-                sugerida = _primeira(partes, lambda p: p.tipo_de_destino == CONTA and p.conta_id == conta[0])
+                # O pote dono da conta que recebeu, pela primeira conta ou por uma a mais (AD-066)
+                sugerida = _primeira(partes, lambda p: str(conta[0]) in contas_do_pote(p))
         elif saida.credit_card_id is not None:
             destino = saida.credit_card.name
         resultado[saida.pk] = (sugerida, destino)

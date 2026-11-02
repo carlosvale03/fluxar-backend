@@ -4,17 +4,23 @@ SALARIO-07, SALARIO-12 a SALARIO-14).
 
 Salvar o plano mantém os ids das partes enviadas com `id` (PLANO-05,
 PLANO-06, AD-059): o mapa de categorias nas partes aponta para elas.
+
+Cada pote tem a primeira conta, a do destino em conta, que recebe as
+transferências, e as contas a mais (`ContaDoPote`), que também guardam o
+dinheiro dele; uma conta pertence a um pote só (AD-066).
 """
 import logging
 
 from django.db import transaction
+from django.db.models import Prefetch
 
 from core.texto import normalizar
 from core.valores import dinheiro
 from goals.services import GoalService
 from transactions.models import Category
 
-from .models import CONTA, CONTA_DO_SALARIO, META, CategoriaNaParte, GestaoDoSalario, ParteDoPlano
+from .calculo import contas_do_pote
+from .models import CONTA, CONTA_DO_SALARIO, META, CategoriaNaParte, ContaDoPote, GestaoDoSalario, ParteDoPlano
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +61,29 @@ def partes_do_plano(usuario, gestao=None):
     gestao = gestao if gestao is not None else gestao_de(usuario)
     if gestao is None:
         return []
-    return list(gestao.partes.select_related('conta', 'meta', 'meta__account').order_by('ordem', 'pk'))
+    return list(
+        gestao.partes.select_related('conta', 'meta', 'meta__account')
+        .prefetch_related(Prefetch('contas_extras', queryset=ContaDoPote.objects.select_related('conta').order_by('pk')))
+        .order_by('ordem', 'pk')
+    )
+
+
+def dono_da_conta(partes, conta_id):
+    """O pote de `partes` que tem a conta, como primeira ou a mais, ou `None` (AD-066)."""
+    if conta_id is None:
+        return None
+    return next((parte for parte in partes if str(conta_id) in contas_do_pote(parte)), None)
+
+
+def contas_em_json(parte):
+    """`[{id, name, primary}]`: a primeira conta do pote e as contas a mais, na ordem (AD-066)."""
+    contas = []
+    if parte.tipo_de_destino == CONTA and parte.conta_id is not None:
+        contas.append({'id': str(parte.conta_id), 'name': parte.conta.name, 'primary': True})
+    contas += [
+        {'id': str(extra.conta_id), 'name': extra.conta.name, 'primary': False} for extra in parte.contas_extras.all()
+    ]
+    return contas
 
 
 def nome_do_destino(tipo, conta, meta):
@@ -110,6 +138,13 @@ def salvar_plano(usuario, partes, categorias=None):
         mantidas, ['ordem', 'nome', 'tipo_de_regra', 'valor', 'tipo_de_destino', 'conta', 'meta', 'referencia'],
     )
     ParteDoPlano.objects.bulk_create(novas)
+    # As contas a mais são gravadas de novo a cada salvar, na ordem enviada (AD-066)
+    ContaDoPote.objects.filter(gestao=gestao).delete()
+    ContaDoPote.objects.bulk_create([
+        ContaDoPote(gestao=gestao, parte=parte, conta=conta)
+        for parte, dados in zip(_na_ordem(mantidas, novas), partes)
+        for conta in dados.get('extra_accounts') or []
+    ])
     gestao.plano_salvo = True
     campos = ['plano_salvo', 'atualizada_em']
     if categorias is not None:
@@ -120,6 +155,11 @@ def salvar_plano(usuario, partes, categorias=None):
     # Só ids e quantidades (SALARIO-18, AD-019)
     logger.info('Plano do salário salvo usuario=%s partes=%s', usuario.pk, len(partes))
     return gestao
+
+
+def _na_ordem(mantidas, novas):
+    """As partes gravadas na ordem do pedido, pela `ordem` de cada uma."""
+    return sorted(mantidas + novas, key=lambda parte: parte.ordem)
 
 
 @transaction.atomic
@@ -153,6 +193,9 @@ def parte_em_json(parte):
         'destination_name': nome_do_destino(parte.tipo_de_destino, parte.conta, parte.meta),
         'account': str(parte.conta_id) if parte.tipo_de_destino == CONTA and parte.conta_id else None,
         'goal': str(parte.meta_id) if meta is not None else None,
+        # As contas do pote, a primeira com `primary` (AD-066)
+        'accounts': contas_em_json(parte),
+        'extra_accounts': [str(extra.conta_id) for extra in parte.contas_extras.all()],
         'reference': parte.referencia,
         # Quanto a meta pede por mês para chegar na data-alvo (SALARIO-55)
         'goal_monthly_needed': mensal,

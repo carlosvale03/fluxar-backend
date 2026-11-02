@@ -31,8 +31,8 @@ geração. As partes chegam na ordem do plano; cada uma é um objeto com `id`,
   sem transação e informa quanto passou, sem mudar as outras (SALARIO-67).
   O valor da parte, inclusive o ajustado, é o de antes do desconto.
 - Uma parte gera transação quando tem o que transferir, não fica na conta do
-  salário e não tem como destino a própria conta do recebimento
-  (SALARIO-34). A parte sem destino conta como uma saída, porque ainda
+  salário e a conta do recebimento não é uma das contas do pote, a primeira
+  ou uma a mais (SALARIO-34, AD-066): o dinheiro já está nele. A parte sem destino conta como uma saída, porque ainda
   precisa de um.
 - `total` é a soma do que transferem as partes que geram transação, e
   `livre`, o que fica na conta do salário: o recebido menos o total e menos
@@ -91,12 +91,26 @@ def reduzir(itens, excesso):
         excesso -= reducao
 
 
+def contas_do_pote(parte):
+    """
+    Os ids, como texto, das contas do pote: a primeira, a do destino em
+    conta, e as contas a mais (AD-066). A parte que não é uma `ParteDoPlano`
+    gravada só tem a primeira.
+    """
+    contas = []
+    if parte.tipo_de_destino == CONTA and getattr(parte, 'conta_id', None) is not None:
+        contas.append(str(parte.conta_id))
+    if getattr(parte, 'pk', None) is not None and hasattr(parte, 'contas_extras'):
+        contas += [str(extra.conta_id) for extra in parte.contas_extras.all()]
+    return contas
+
+
 def gera_transacao(parte, valor, conta_do_recebimento=None):
-    """Se a parte com esse valor gera uma transferência ou um aporte (SALARIO-34)."""
+    """Se a parte com esse valor gera uma transferência ou um aporte (SALARIO-34, AD-066)."""
     if valor <= 0 or parte.tipo_de_destino == CONTA_DO_SALARIO:
         return False
-    if parte.tipo_de_destino == CONTA and conta_do_recebimento is not None:
-        return str(parte.conta_id) != str(conta_do_recebimento)
+    if conta_do_recebimento is not None:
+        return str(conta_do_recebimento) not in contas_do_pote(parte)
     return True
 
 
