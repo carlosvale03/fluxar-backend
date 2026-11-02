@@ -22,6 +22,10 @@ urlpatterns = [
     path('salary/month-plan/', views.MonthPlanView.as_view(), name='salary-month-plan'),
     path('salary/month-plan/wizard/', views.MonthPlanWizardView.as_view(), name='salary-month-plan-wizard'),
     path('salary/month-plan/incomes/', views.MonthPlanIncomesView.as_view(), name='salary-month-plan-incomes'),
+    path(
+        'salary/month-plan/incomes/<uuid:transaction_id>/destination/', views.MonthPlanIncomeDestinationView.as_view(),
+        name='salary-month-plan-income-destination',
+    ),
     path('salary/month-plan/forecast/', views.MonthPlanForecastView.as_view(), name='salary-month-plan-forecast'),
     path('salary/month-plan/apply/', views.MonthPlanApplyView.as_view(), name='salary-month-plan-apply'),
     path('salary/month-plan/planned/', views.MonthPlanPlannedView.as_view(), name='salary-month-plan-planned'),

@@ -76,6 +76,8 @@ class ListaTests(ApiEntradasTestCase):
             'account': str(self.a.conta.pk), 'account_name': 'Corrente A',
             'category': str(self.a.salario.pk), 'category_name': 'Salário',
             'amount': '4000.00', 'status': 'COMPLETED', 'division': None, 'can_divide': True,
+            # Sem pote dono da conta nem mês anterior: "Dividir" (AD-066)
+            'destination': None, 'suggested_destination': None, 'state': 'a_dividir',
             'selected': False, 'suggested': True, 'used_in': None,
         })
 

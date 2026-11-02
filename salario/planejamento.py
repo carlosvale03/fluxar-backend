@@ -30,8 +30,11 @@ PMES-13):
 
 Plano do mês (PLANO-14, PLANO-18, PLANO-19, PLANO-22, PLANO-23, AD-058):
 
-- O valor de cada parte sai de `calculo.dividir` sobre o total do mês: os
-  fixos primeiro e os percentuais sobre o que sobra (AD-056).
+- O valor de cada parte sai de `calculo.dividir` sobre as entradas
+  "Dividir" do mês (ou o valor esperado, sem entradas): os fixos primeiro e
+  os percentuais sobre o que sobra (AD-056); somam-se a ele as entradas
+  "Tudo para" a parte (AD-066). `transferred` é o que as divisões ativas
+  das entradas do mês já transferiram para ela.
 - No rascunho, o previsto de cada categoria é o ajuste do mês, quando
   existe; senão, o maior valor entre a média do mês (`padroes.medias`,
   PMES-35) e a soma dos certos, mais os gastos planejados (PMES-36, AD-063).
@@ -102,7 +105,9 @@ from transactions.models import Transaction
 
 from . import entradas, padroes, plano
 from .calculo import dividir
-from .models import CategoriaNaParte, GastoPlanejado, GestaoDoSalario, PlanoDoMes, PrevistoAjustado
+from .models import (
+    CategoriaNaParte, GastoPlanejado, GestaoDoSalario, ItemDaDivisao, PartilhaDaSaida, PlanoDoMes, PrevistoAjustado,
+)
 from .padroes import categorias_principais
 from .referencias import historico, referencia_da_classe
 
@@ -377,9 +382,10 @@ def montar(usuario, ano, mes):
         corpo['applied'] = True
         corpo['applied_at'] = plano_do_mes.aplicado_em.isoformat()
     total, origem, do_total = total_do_mes(usuario, ano, mes, plano_do_mes)
-    valores = {}
-    if total is not None:
-        valores = {item.parte.pk: item.valor for item in dividir(total, partes).itens}
+    destinos = entradas.destinos_do_total(usuario, ano, mes, origem, do_total, partes)
+    a_dividir = total_a_dividir(total, origem, do_total, destinos)
+    valores = valores_dos_potes(partes, a_dividir, do_total, destinos)
+    transferidos = transferido_aos_potes(do_total)
     linhas = _categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa(usuario, gestao, partes))
     sugestoes = sugestoes_de_parte(usuario, gestao, partes)
     nomes_das_partes = {parte.pk: parte.nome for parte in partes}
@@ -403,6 +409,9 @@ def montar(usuario, ano, mes):
             'forecast_total': dinheiro(previsto),
             'free': dinheiro(valor - previsto) if valor is not None else None,
             'excess': dinheiro(max(ZERO, previsto - valor)) if valor is not None else None,
+            # As contas do pote e o que as divisões das entradas do mês já transferiram para ele (AD-066)
+            'accounts': plano.contas_em_json(parte),
+            'transferred': dinheiro(transferidos.get(parte.pk, ZERO)),
             **_realizado_em_json(soma_do_realizado(das_categorias), previsto),
             'categories': [_categoria_em_json(linha) for linha in das_categorias],
         })
@@ -432,8 +441,10 @@ def montar(usuario, ano, mes):
         'total': dinheiro(total) if total is not None else None,
         'total_origin': origem,
         # As entradas que formam o total (PMES-07, PMES-08)
-        'incomes': [entradas.entrada_em_json(t) for t in do_total],
+        'incomes': entradas.entradas_em_json(usuario, ano, mes, origem, do_total, partes),
         'incomes_confirmed': origem == entradas.ENTRADAS,
+        # O que passa pelas regras do plano: as entradas "Dividir" ou o valor esperado (AD-066)
+        'incomes_split_total': dinheiro(a_dividir) if a_dividir is not None else None,
         # Só dica, nunca o total (PMES-13)
         'salary_average': historico(usuario)['salary_average'],
         'expected_amount': esperado,
@@ -451,6 +462,57 @@ def montar(usuario, ano, mes):
         'to_distribute': [a_distribuir_em_json(linha) for linha in a_distribuir],
         'apply_preview': previa_da_aplicacao(usuario, ano, mes, linhas),
     }
+
+
+def total_a_dividir(total, origem, lista, destinos):
+    """
+    O que passa pelas regras do plano (AD-066): a soma das entradas
+    "Dividir"; sem entradas, o valor esperado inteiro; sem nada, `None`.
+    """
+    if total is None:
+        return None
+    if origem in (entradas.ENTRADAS, entradas.SUGESTAO):
+        return sum((t.amount for t in lista if destinos.get(t.pk) is None), ZERO)
+    return total
+
+
+def valores_dos_potes(partes, a_dividir, lista, destinos):
+    """
+    `{id do pote: valor}`: as regras do plano sobre `a_dividir`, os fixos
+    primeiro (AD-056), mais as entradas "Tudo para" cada pote (AD-066).
+    """
+    if a_dividir is None:
+        return {}
+    valores = {item.parte.pk: item.valor for item in dividir(a_dividir, partes).itens}
+    for transacao in lista:
+        destino = destinos.get(transacao.pk)
+        if destino is not None:
+            valores[destino.pk] = valores.get(destino.pk, ZERO) + transacao.amount
+    return valores
+
+
+def transferido_aos_potes(lista):
+    """
+    `{id do pote: soma}` do que as divisões ativas das entradas transferiram
+    para cada pote: os itens que geraram transação, pelo valor menos as
+    saídas descontadas neles (AD-065, AD-066).
+    """
+    itens = list(
+        ItemDaDivisao.objects.filter(
+            divisao__recebimento_ref__in=[t.pk for t in lista], divisao__desfeita_em__isnull=True,
+            parte__isnull=False, transfer_id__isnull=False,
+        ).values_list('pk', 'parte_id', 'valor')
+    )
+    if not itens:
+        return {}
+    gastos = dict(
+        PartilhaDaSaida.objects.filter(item_id__in=[pk for pk, _, _ in itens])
+        .values('item_id').order_by().annotate(soma=Sum('valor')).values_list('item_id', 'soma')
+    )
+    resultado = {}
+    for pk, parte, valor in itens:
+        resultado[parte] = resultado.get(parte, ZERO) + max(ZERO, valor - gastos.get(pk, ZERO))
+    return resultado
 
 
 def primeira_vez(gestao):

@@ -6,6 +6,7 @@ Rotas da gestão do salário, todas travadas pelo recurso `gestao_do_salario`
 import uuid
 from types import SimpleNamespace
 
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import permissions, status
 from rest_framework.exceptions import ValidationError
@@ -24,7 +25,7 @@ from .modelos import MODELOS, REGRA_DOS_MODELOS
 from .referencias import referencias
 from .serializers import (
     SEM_PLANO_DE_DIVISAO, CategoryPartSerializer, DivisionCreateSerializer, DivisionPreviewSerializer,
-    ForecastSerializer, MonthIncomesSerializer, MonthPlanSerializer, MonthQuerySerializer, MonthSerializer, PlannedExpenseSerializer,
+    ForecastSerializer, IncomeDestinationSerializer, MonthIncomesSerializer, MonthPlanSerializer, MonthQuerySerializer, MonthSerializer, PlannedExpenseSerializer,
     PlanSerializer, SalaryCategoriesSerializer, SimulateSerializer, conferir_mes, conferir_soma,
 )
 
@@ -330,9 +331,11 @@ class MonthPlanIncomesView(ParametrosConhecidosMixin, APIView):
     atual (PMES-01, PMES-04 a PMES-06).
 
     `PUT /salary/month-plan/incomes/`: confirma as entradas do mês com
-    `{year, month, transactions}` (PMES-03), só no mês atual e no seguinte
-    (PMES-14). A receita que já conta em outro mês recebe 400 (PMES-04).
-    Devolve o plano do mês, como o `GET /salary/month-plan/`.
+    `{year, month, transactions, destinations?}` (PMES-03), só no mês atual
+    e no seguinte (PMES-14). A receita que já conta em outro mês recebe 400
+    (PMES-04). `destinations` é `{id da receita: id do pote | null}`; a
+    entrada fora dele fica com o destino que tinha ou com a sugestão
+    (AD-066). Devolve o plano do mês, como o `GET /salary/month-plan/`.
     """
     permission_classes = PERMISSOES_DO_PLANEJAMENTO
     parametros_permitidos = frozenset({'year', 'month'})
@@ -351,7 +354,25 @@ class MonthPlanIncomesView(ParametrosConhecidosMixin, APIView):
 
     def put(self, request):
         dados = mes_planejavel(request, MonthIncomesSerializer)
-        entradas.confirmar(request.user, dados['year'], dados['month'], dados['transactions'])
+        entradas.confirmar(
+            request.user, dados['year'], dados['month'], dados['transactions'], dados['destinations'],
+        )
+        return Response(planejamento.montar(request.user, dados['year'], dados['month']))
+
+
+class MonthPlanIncomeDestinationView(APIView):
+    """
+    `PUT /salary/month-plan/incomes/<id>/destination/`: troca o destino de
+    uma entrada do mês com `{year, month, part}`, `part` nulo para "Dividir
+    entre os potes" (AD-066), só no mês atual e no seguinte (PLANO-25). A
+    receita que não é entrada do mês recebe 404. Devolve o plano do mês.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def put(self, request, transaction_id):
+        dados = mes_planejavel(request, IncomeDestinationSerializer)
+        if not entradas.trocar_destino(request.user, dados['year'], dados['month'], transaction_id, dados['part']):
+            raise Http404
         return Response(planejamento.montar(request.user, dados['year'], dados['month']))
 
 

@@ -303,6 +303,40 @@ class MonthIncomesSerializer(MonthSerializer):
         many=True, queryset=Transaction.objects.filter(type='INCOME', is_balance_adjustment=False),
         not_found_message=TRANSACAO_NAO_ENCONTRADA,
     )
+    # `{id da receita: id do pote | null}`; null é "Dividir entre os potes" (AD-066)
+    destinations = serializers.DictField(
+        child=serializers.JSONField(allow_null=True), required=False, default=dict,
+    )
+
+    def validate(self, dados):
+        """
+        Cada destino é de uma das receitas enviadas e aponta para um pote do
+        plano do usuário ou é nulo (AD-066, AD-010). Devolve em
+        `destinations` `{id da receita: ParteDoPlano | None}`.
+        """
+        enviadas = {str(t.pk) for t in dados['transactions']}
+        usuario = self.context['request'].user
+        potes = {str(p.pk): p for p in ParteDoPlano.objects.filter(gestao__user=usuario)}
+        destinos = {}
+        for chave, valor in dados.get('destinations', {}).items():
+            if str(chave) not in enviadas:
+                raise serializers.ValidationError({'destinations': [ENTRADA_FORA_DA_ESCOLHA]})
+            if valor in (None, ''):
+                destinos[str(chave)] = None
+            elif isinstance(valor, (str, int)) and not isinstance(valor, bool) and str(valor) in potes:
+                destinos[str(chave)] = potes[str(valor)]
+            else:
+                raise serializers.ValidationError({'destinations': [PARTE_NAO_ENCONTRADA]})
+        dados['destinations'] = destinos
+        return dados
+
+
+class IncomeDestinationSerializer(MonthSerializer):
+    """O destino de uma entrada do mês: um pote do usuário ou nulo, "Dividir entre os potes" (AD-066)."""
+    part = OwnedPrimaryKeyRelatedField(
+        queryset=ParteDoPlano.objects.all(), owner_field='gestao__user', not_found_message=PARTE_NAO_ENCONTRADA,
+        allow_null=True,
+    )
 
 
 class ForecastSerializer(MonthSerializer):
