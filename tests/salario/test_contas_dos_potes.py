@@ -6,6 +6,7 @@ transferências; as contas a mais (`extra_accounts`) também guardam o
 dinheiro dele. Uma conta pertence a um pote só, como primeira ou a mais.
 """
 from accounts.models import Account
+from salario import plano
 from salario.models import ContaDoPote, ParteDoPlano
 
 from .base import URL_PLANO, SalarioTestCase, parte
@@ -65,44 +66,25 @@ class ContasDosPotesTests(SalarioTestCase):
         self.assertEqual(len(resposta.data['parts'][0]['accounts']), 1)
         self.assertFalse(ContaDoPote.objects.exists())
 
-    def test_conta_a_mais_que_e_a_primeira_de_outro_pote_recebe_400(self):
-        lazer = com_extras(parte('Lazer', 'PERCENT', '45.00', 'ACCOUNT', account=self.vale), self.inter)
-
-        resposta = self.put(self.plano(lazer=lazer))
-
-        self.assertEqual(resposta.status_code, 400)
-        self.assertEqual(resposta.data, {'parts': [
-            {}, {'extra_accounts': ['A conta Poupança A já está no pote Necessidades.']},
-        ]})
-        self.assertFalse(ParteDoPlano.objects.exists())
-
-    def test_primeira_conta_que_ja_e_conta_a_mais_de_outro_pote_recebe_400(self):
-        lazer = parte('Lazer', 'PERCENT', '45.00', 'ACCOUNT', account=self.vale)
+    def test_a_mesma_conta_pode_estar_em_dois_potes(self):
+        # AD-066: Necessidades, Diversão e Doações podem guardar o dinheiro no mesmo banco
+        lazer = com_extras(parte('Lazer', 'PERCENT', '45.00', 'ACCOUNT', account=self.inter), self.vale)
 
         resposta = self.put(self.plano(self.vale, lazer=lazer))
 
-        self.assertEqual(resposta.status_code, 400)
-        self.assertEqual(resposta.data, {'parts': [
-            {}, {'account': ['A conta Vale alimentação A já está no pote Necessidades.']},
-        ]})
-
-    def test_conta_a_mais_em_dois_potes_recebe_400(self):
-        lazer = com_extras(parte('Lazer', 'PERCENT', '45.00', 'ACCOUNT', account=self.a.conta), self.vale)
-
-        resposta = self.put(self.plano(self.vale, lazer=lazer))
-
-        self.assertEqual(resposta.status_code, 400)
+        self.assertEqual(resposta.status_code, 200)
         self.assertEqual(
-            resposta.data['parts'][1], {'extra_accounts': ['A conta Vale alimentação A já está no pote Necessidades.']},
+            [[c['name'] for c in p['accounts']] for p in resposta.data['parts']],
+            [['Poupança A', 'Vale alimentação A'], ['Poupança A', 'Vale alimentação A']],
         )
 
-    def test_primeira_conta_repetida_em_dois_potes_recebe_400(self):
-        lazer = parte('Lazer', 'PERCENT', '45.00', 'ACCOUNT', account=self.inter)
+    def test_a_conta_em_dois_potes_sugere_o_primeiro_na_ordem_do_plano(self):
+        lazer = parte('Lazer', 'PERCENT', '45.00', 'ACCOUNT', account=self.vale)
+        self.put(self.plano(self.vale, lazer=lazer))
 
-        resposta = self.put(self.plano(lazer=lazer))
+        partes = plano.partes_do_plano(self.a.usuario)
 
-        self.assertEqual(resposta.status_code, 400)
-        self.assertEqual(resposta.data['parts'][1], {'account': ['A conta Poupança A já está no pote Necessidades.']})
+        self.assertEqual(plano.dono_da_conta(partes, self.vale.pk).nome, 'Necessidades')
 
     def test_conta_repetida_no_mesmo_pote_recebe_400(self):
         for extras in ((self.vale, self.vale), (self.inter,)):

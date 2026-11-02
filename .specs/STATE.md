@@ -523,7 +523,7 @@
 - **Status**: active
 
 ### AD-066
-- **Decision**: Na Partilha, cada pote tem uma ou mais contas (a primeira recebe as transferências; uma conta pertence a um pote só) ou uma meta; cada entrada do mês tem destino "Dividir entre os potes" ou "Tudo para {pote}", lembrado para o mês seguinte pela categoria e conta da entrada; o valor de cada pote é a regra do plano sobre as entradas "Dividir" mais as entradas "Tudo para" ele; só as categorias que estão em potes viram Rota; a média de uma categoria deixa de fora o mês com gasto acima de 3 vezes a mediana dos três meses.
+- **Decision**: Na Partilha, cada pote tem uma ou mais contas (a primeira recebe as transferências; a mesma conta pode estar em mais de um pote, e quando a conta decide o pote vale o primeiro na ordem do plano) ou uma meta; cada entrada do mês tem destino "Dividir entre os potes" ou "Tudo para {pote}", lembrado para o mês seguinte pela categoria e conta da entrada; o valor de cada pote é a regra do plano sobre as entradas "Dividir" mais as entradas "Tudo para" ele; só as categorias que estão em potes viram Rota; a média de uma categoria deixa de fora o mês com gasto acima de 3 vezes a mediana dos três meses.
 - **Reason**: decisão do usuário: a gestão é montada uma vez e repetida todo mês; nem toda entrada é dividida (o vale fica em Necessidades); sugestão não é Rota; uma compra isolada não pode virar o previsto do mês.
 - **Trade-off**: o plano ganha as contas por pote e a entrada ganha um destino, com migração do destino único antigo para a primeira conta.
 - **Scope**: página Partilha.

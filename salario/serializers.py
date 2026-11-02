@@ -39,7 +39,6 @@ VALOR_MAXIMO = Decimal('9999999999.99')
 MES_NAO_PLANEJAVEL = 'Só o mês atual e o seguinte podem ser planejados.'
 SEM_PLANO_DE_DIVISAO = 'Salve um plano de divisão para planejar as partes.'
 # Contas do pote (AD-066)
-CONTA_EM_OUTRO_POTE = 'A conta {conta} já está no pote {pote}.'
 CONTA_REPETIDA = 'A conta {conta} aparece duas vezes no pote.'
 CONTAS_SEM_A_PRIMEIRA = 'Escolha a conta que recebe as transferências antes das outras contas do pote.'
 # Destino das entradas do mês (AD-066)
@@ -169,29 +168,6 @@ class PlanSerializer(serializers.Serializer):
         many=True, queryset=Category.objects.filter(type='INCOME', is_active=True),
         not_found_message=CATEGORIA_NAO_ENCONTRADA, required=False,
     )
-
-    def validate(self, dados):
-        """
-        Uma conta pertence a um pote só, como primeira conta ou como conta a
-        mais (AD-066): a que já está num pote anterior recebe 400 na posição
-        da parte, no campo dela.
-        """
-        donos, erros = {}, []
-        for dados_da_parte in dados['parts']:
-            erro = {}
-            contas = []
-            if dados_da_parte.get('destination_type') == CONTA and dados_da_parte.get('account') is not None:
-                contas.append(('account', dados_da_parte['account']))
-            contas += [('extra_accounts', conta) for conta in dados_da_parte.get('extra_accounts') or []]
-            for campo, conta in contas:
-                if conta.pk in donos and campo not in erro:
-                    erro[campo] = [CONTA_EM_OUTRO_POTE.format(conta=conta.name, pote=donos[conta.pk])]
-            for _, conta in contas:
-                donos.setdefault(conta.pk, dados_da_parte['name'])
-            erros.append(erro)
-        if any(erros):
-            raise serializers.ValidationError({'parts': erros})
-        return dados
 
 
 class SalaryCategoriesSerializer(serializers.Serializer):

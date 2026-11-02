@@ -85,9 +85,9 @@ class ParteDoPlano(models.Model):
 class ContaDoPote(models.Model):
     """
     Uma conta a mais de um pote, além da primeira (`ParteDoPlano.conta`), que
-    recebe as transferências (AD-066). Uma conta pertence a um pote só: a
-    restrição única cobre as contas a mais, e o salvar do plano confere
-    também as primeiras contas.
+    recebe as transferências (AD-066). A mesma conta pode estar em mais de um
+    pote, uma vez em cada; quando a conta decide um pote (sugestão, entrada
+    que já está no pote), vale o primeiro na ordem do plano.
     """
     gestao = models.ForeignKey(GestaoDoSalario, on_delete=models.CASCADE, related_name='contas_dos_potes')
     parte = models.ForeignKey(ParteDoPlano, on_delete=models.CASCADE, related_name='contas_extras')
@@ -96,7 +96,7 @@ class ContaDoPote(models.Model):
     class Meta:
         ordering = ['pk']
         constraints = [
-            models.UniqueConstraint(fields=['gestao', 'conta'], name='conta_em_um_pote_so'),
+            models.UniqueConstraint(fields=['parte', 'conta'], name='conta_uma_vez_no_pote'),
         ]
 
     def __str__(self):

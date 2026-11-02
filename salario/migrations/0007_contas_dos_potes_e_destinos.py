@@ -51,7 +51,7 @@ class Migration(migrations.Migration):
             ],
             options={
                 'ordering': ['pk'],
-                'constraints': [models.UniqueConstraint(fields=('gestao', 'conta'), name='conta_em_um_pote_so')],
+                'constraints': [models.UniqueConstraint(fields=('parte', 'conta'), name='conta_uma_vez_no_pote')],
             },
         ),
         migrations.RunPython(ligar_itens_aos_potes, migrations.RunPython.noop),

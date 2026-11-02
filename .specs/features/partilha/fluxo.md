@@ -13,7 +13,7 @@ A página é um caminho só, de cima para baixo, para um mês: **Plano → Entra
 ### 1. Plano
 
 - Aqui fica o modelo de divisão (seis potes, 50/30/20, pague-se primeiro ou personalizado), com os potes na ordem e a regra de cada um (percentual ou valor fixo).
-- **Contas do pote (AD-066).** Cada pote tem uma ou mais contas, onde o dinheiro dele fica, ou uma meta. A primeira conta recebe as transferências. As outras são contas que também guardam o dinheiro do pote. Por exemplo, Necessidades fica com Banco Inter e Conta do vale alimentação, e as transferências vão para o Banco Inter. Uma conta pertence a um pote só. Pote sem conta deixa o dinheiro na conta onde a entrada caiu, e a tela diz qual é essa conta.
+- **Contas do pote (AD-066).** Cada pote tem uma ou mais contas, onde o dinheiro dele fica, ou uma meta. A primeira conta recebe as transferências. As outras são contas que também guardam o dinheiro do pote. Por exemplo, Necessidades fica com Banco Inter e Conta do vale alimentação, e as transferências vão para o Banco Inter. A mesma conta pode estar em mais de um pote; quando a conta decide um pote (sugestão do destino de uma entrada, "Já está em"), vale o primeiro na ordem do plano. Pote sem conta deixa o dinheiro na conta onde a entrada caiu, e a tela diz qual é essa conta.
 - Cada pote tem a explicação dele, a mesma do "Como funciona" do modelo.
 - Editar o plano, as contas dos potes e trocar de modelo acontecem aqui. Trocar de modelo avisa que as categorias voltam para "A distribuir".
 - Na primeira vez, sem plano salvo, esta etapa é a escolha do modelo, e as outras ficam pendentes.
