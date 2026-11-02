@@ -103,11 +103,14 @@ def medias(usuario, ano, mes):
 
 
 def consulta(usuario, ano, mes):
-    """O corpo do painel "Padrões de gasto": a média, os meses e o pote de cada categoria (PMES-54)."""
-    potes = {
-        linha.categoria_id: {'id': str(linha.parte_id), 'name': linha.parte.nome}
-        for linha in CategoriaNaParte.objects.filter(gestao__user=usuario, parte__isnull=False).select_related('parte')
-    }
+    """
+    O corpo do painel "Padrões de gasto": a média, os meses e o pote de cada
+    categoria (PMES-54). `part` nulo com `outside` falso é "A distribuir";
+    com `outside` verdadeiro, "Fora dos potes" (AD-061).
+    """
+    linhas = CategoriaNaParte.objects.filter(gestao__user=usuario).select_related('parte')
+    potes = {linha.categoria_id: {'id': str(linha.parte_id), 'name': linha.parte.nome} for linha in linhas if linha.parte_id}
+    fora = {linha.categoria_id for linha in linhas if linha.parte_id is None}
     das_categorias = medias(usuario, ano, mes)
     return {
         'months': [{'year': a, 'month': m} for a, m in _meses_com_historico(usuario, ano, mes)],
@@ -115,6 +118,7 @@ def consulta(usuario, ano, mes):
             {
                 'category': str(categoria.pk), 'category_name': categoria.name,
                 'part': potes.get(categoria.pk),
+                'outside': categoria.pk in fora,
                 'average': dinheiro(das_categorias[categoria.pk]['average']),
                 'months': [
                     {**item, 'spent': dinheiro(item['spent'])} for item in das_categorias[categoria.pk]['months']

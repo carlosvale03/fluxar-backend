@@ -150,7 +150,7 @@ graph TD
 | `GET /salary/month-plan/incomes/?year=&month=` | - | `{window: {start, end}, incomes: [{id, date, description, account, category, amount, status, selected, suggested, used_in}]}` | PMES-01, PMES-04 a PMES-06 |
 | `PUT /salary/month-plan/incomes/` | `{year, month, transactions: [id]}` | o plano do mês | PMES-03, PMES-04, Edge Cases |
 | `POST /salary/category-parts/accept-suggestions/` | - | `{accepted: n}` | PMES-18 |
-| `GET /salary/spending-patterns/?year=&month=` (muda) | - | `{months: [{year, month}], categories: [{category, category_name, part, average, months: [{year, month, spent}]}]}` | PMES-54 |
+| `GET /salary/spending-patterns/?year=&month=` (muda) | - | `{months: [{year, month}], categories: [{category, category_name, part, outside, average, months: [{year, month, spent}]}]}`; `part` nulo com `outside` falso é "A distribuir", com `outside` verdadeiro é "Fora dos potes" | PMES-54 |
 | `POST /salary/month-plan/wizard/` | - | `{first_time: false}` | PMES-44, PMES-45 |
 
 - Todas com `[IsAuthenticated, RecursoLiberado('gestao_do_salario'), RecursoLiberado('orcamentos')]`.

@@ -59,7 +59,8 @@ class ListaTests(ApiPadroesTestCase):
         self.assertEqual(resposta.data['months'], MESES_DE_AGOSTO_A_OUTUBRO)
         self.assertEqual(self.mercado_em(resposta), {
             'category': str(self.mercado.pk), 'category_name': 'Mercado',
-            'part': {'id': str(necessidades.pk), 'name': 'Necessidades'}, 'average': '234.00',
+            'part': {'id': str(necessidades.pk), 'name': 'Necessidades'}, 'outside': False,
+            'average': '234.00',
             'months': [
                 {'year': 2026, 'month': 8, 'spent': '300.00'}, {'year': 2026, 'month': 9, 'spent': '0.00'},
                 {'year': 2026, 'month': 10, 'spent': '401.00'},

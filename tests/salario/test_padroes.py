@@ -176,20 +176,33 @@ class ConsultaTests(PadroesTestCase):
         self.assertEqual([c for c in corpo['categories'] if c['category_name'] in ('Mercado', 'Pets')], [
             {
                 'category': str(self.mercado.pk), 'category_name': 'Mercado',
-                'part': {'id': str(necessidades.pk), 'name': 'Necessidades'}, 'average': '234.00',
+                'part': {'id': str(necessidades.pk), 'name': 'Necessidades'}, 'outside': False,
+                'average': '234.00',
                 'months': [
                     {'year': 2026, 'month': 8, 'spent': '300.00'}, {'year': 2026, 'month': 9, 'spent': '0.00'},
                     {'year': 2026, 'month': 10, 'spent': '401.00'},
                 ],
             },
             {
-                'category': str(self.pets.pk), 'category_name': 'Pets', 'part': None, 'average': '0.00',
+                'category': str(self.pets.pk), 'category_name': 'Pets', 'part': None, 'outside': False,
+                'average': '0.00',
                 'months': [
                     {'year': 2026, 'month': 8, 'spent': '0.00'}, {'year': 2026, 'month': 9, 'spent': '0.00'},
                     {'year': 2026, 'month': 10, 'spent': '0.00'},
                 ],
             },
         ])
+
+
+    def test_distingue_a_distribuir_de_fora_dos_potes(self):
+        self.salvar_plano(seis_potes())
+        gestao = GestaoDoSalario.objects.get(user=self.a.usuario)
+        CategoriaNaParte.objects.create(gestao=gestao, categoria=self.mercado, parte=None)
+
+        por_nome = {c['category_name']: c for c in padroes.consulta(self.a.usuario, 2026, 11)['categories']}
+
+        self.assertEqual((por_nome['Mercado']['part'], por_nome['Mercado']['outside']), (None, True))
+        self.assertEqual((por_nome['Pets']['part'], por_nome['Pets']['outside']), (None, False))
 
 
 class TabelasAntigasTests(PadroesTestCase):
