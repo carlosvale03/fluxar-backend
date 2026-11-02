@@ -35,7 +35,19 @@ A página é um caminho só, de cima para baixo, para um mês: **Plano → Entra
 Duas ações, nesta ordem, cada uma com o estado dela:
 
 1. **Limites nas Rotas:** o previsto de cada categoria vira a Rota dela no mês, com a prévia "Vai criar N Rotas e atualizar M". Depois de aplicar, a Rota é o previsto (AD-058).
-2. **Dinheiro nos potes:** cada entrada "A dividir" tem "Dividir", que abre a revisão da divisão. A revisão transfere para a conta de cada pote o valor dele, descontando o que já saiu da conta da entrada desde que ela caiu (AD-057). As divisões feitas ficam listadas, com "Desfazer" enquanto valer o prazo.
+2. **Dinheiro nos potes:** cada entrada "A dividir" tem "Dividir", que abre a revisão da divisão. A revisão transfere para a conta de cada pote o valor dele, descontando o que já saiu da entrada desde que ela caiu (AD-057). As divisões feitas ficam listadas, com "Desfazer" enquanto valer o prazo.
+
+### O que já saiu da entrada (AD-065)
+
+A revisão segue o dinheiro da entrada, sem inventar dinheiro que não existe e sem ignorar o que existe:
+
+- **Saídas diretas.** As saídas da conta onde a entrada caiu, da data dela até hoje ou até o próximo salário nessa conta: despesas, compras no cartão pagas pela conta (pela data do pagamento) e transferências para metas. Cada uma é descontada de um pote.
+- **Transferência para outra conta sua vira um lote.** O valor transferido passa a ser acompanhado na conta de destino, a partir da data da transferência. O dinheiro que já estava lá antes não entra.
+- **Gastos na outra conta consomem o lote.** As saídas da conta de destino depois da transferência saem primeiro do lote, em ordem de data, até ele acabar. Cada gasto conta só pela parte que o lote cobriu: com R$ 350 já na conta e R$ 8 transferidos, um pagamento de R$ 357,95 conta R$ 8 da entrada. Um gasto já coberto por outro lote conta só pelo que sobrou dele.
+- **A sobra do lote** (transferido menos o que foi gasto) é dinheiro da entrada que ainda está na outra conta. Ela é sugerida para o pote cuja conta de destino é aquela; sem pote nessa conta, o usuário escolhe.
+- **Um nível só.** Uma transferência que sai da conta de destino dentro do lote conta como gasto do lote, para o usuário escolher o pote, sem ser seguida de novo.
+- **Sugestão de pote** de cada gasto, direto ou do lote: o pote da categoria pelo mapa de categorias (AD-061); sem mapa, pela classe da despesa.
+- Cada pote recebe na transferência o valor dele menos tudo o que já saiu dele, direto ou pelos lotes. A soma continua o valor da entrada.
 
 O botão dourado da página é sempre a próxima ação pendente desta etapa. Uma barra fixa no rodapé mostra o previsto, o livre e essa ação.
 

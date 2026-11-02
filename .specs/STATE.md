@@ -514,6 +514,14 @@
 - **Date**: 2026-11-02
 - **Status**: active
 
+### AD-065
+- **Decision**: Na divisão de uma entrada, a transferência da conta da entrada para outra conta do usuário (sem ser aporte em meta) vira um lote, acompanhado na conta de destino a partir da data dela. As saídas efetivadas da conta de destino depois da transferência, até o fim da janela da entrada, consomem o lote em ordem de data, cada uma limitada ao que resta do lote e ao que resta dela (descontado o que outros lotes ativos já cobriram). A sobra do lote é uma saída a mais, sugerida ao pote cuja conta de destino é aquela. Um nível só. `SaidaDescontada` ganha `lote_ref` (o id da transferência) e o valor da parte coberta; a unicidade passa a ser por saída e lote. A sugestão de pote usa o mapa de categorias (AD-061) antes da classe.
+- **Reason**: decisão do usuário: quem transfere parte do salário para outra conta e gasta lá já usou esse dinheiro; o dinheiro que já estava na outra conta não pode ser contado como salário.
+- **Trade-off**: a regra "o lote é gasto primeiro" é uma convenção; quem gasta o dinheiro antigo da outra conta depois da transferência vê esse gasto contado no lote e pode marcar "Não descontar".
+- **Scope**: página Partilha (divisão da entrada).
+- **Date**: 2026-11-02
+- **Status**: active
+
 ## Handoff
 
 - **Feature**: Partilha em fluxo único (AD-064), por cima do `plano-do-mes-intuitivo`. O documento da página é `.specs/features/partilha/fluxo.md`; as specs antigas da Partilha saíram.
