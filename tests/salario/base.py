@@ -100,10 +100,11 @@ def despesa(d, valor, data, categoria=None, status='COMPLETED', tipo='EXPENSE', 
 def media_de(d, categoria, valor):
     """
     Um gasto de `valor` em cada mês da janela da média do mês atual, para que
-    a média do mês da categoria seja `valor` (PMES-35, AD-063).
+    a média do mês da categoria seja `valor` (PMES-35, AD-063). A descrição
+    muda a cada mês para o gasto não virar um que se repete (AD-069).
     """
     for ano, mes in padroes.janela(*regras.mes_atual()):
-        despesa(d, valor, date(ano, mes, 10), categoria, description='Histórico')
+        despesa(d, valor, date(ano, mes, 10), categoria, description=f'Histórico {mes}')
 
 
 def parte(nome, regra, valor, destino=None, account=None, goal=None, reference=''):

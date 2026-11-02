@@ -546,6 +546,14 @@
 - **Date**: 2026-11-02
 - **Status**: active
 
+### AD-069
+- **Decision**: A Partilha mostra o dinheiro comprometido do mês acima das etapas: os certos de cada categoria, os gastos que se repetem todo mês ainda não lançados e as despesas pendentes sem categoria, com a situação de cada um, o pote, as somas e o livre de verdade (salário menos comprometido). Um gasto se repete quando aparece uma vez só por mês, com a mesma chave de descrição (sem parcela) e categoria principal, em pelo menos 2 dos 3 meses da média, incluindo o mais recente, com valor a até 10% do último. Ele entra nos certos da categoria (origem `repeat`), sai quando o mês já tem um lançamento da mesma chave e categoria, e "Não repete mais" grava `RepeticaoDispensada` até aparecer um gasto do grupo depois da dispensa.
+- **Reason**: pedido do usuário: a tela que ajuda a gerir o salário precisa avisar do dinheiro já comprometido (faturas, pendentes, gastos que se repetem em dia certo), para ninguém achar que tem o salário inteiro livre.
+- **Trade-off**: um gasto que muda de descrição de um mês para o outro não é reconhecido como lançado e pode contar duas vezes até o usuário marcar "Não repete mais".
+- **Scope**: página Partilha.
+- **Date**: 2026-11-02
+- **Status**: active
+
 ## Handoff
 
 - **Feature**: Partilha em fluxo único (AD-064), por cima do `plano-do-mes-intuitivo`. O documento da página é `.specs/features/partilha/fluxo.md`; as specs antigas da Partilha saíram.

@@ -26,7 +26,20 @@ PMES-13):
 - Os certos do mês são as despesas e as compras no cartão com `report_date`
   no mês, efetivadas ou pendentes, de uma série recorrente, de um
   parcelamento ou pendentes, sem os ajustes de saldo (REL-03), agrupados na
-  categoria principal, com a origem de cada um.
+  categoria principal, com a origem de cada um. Nos meses a partir do
+  atual, os gastos que se repetem todo mês e ainda não estão lançados
+  entram nos certos da categoria com a origem `repeat` (AD-069).
+
+Dinheiro comprometido (AD-069, `repetidos`):
+
+- `committed` traz cada certo do mês, os que se repetem e as despesas
+  pendentes sem categoria, com a situação e o pote da categoria, pela data;
+  o total, o pago, o que falta pagar, o que se repete, quantos estão
+  atrasados, o que está em categorias fora dos potes e o livre (o total do
+  mês menos o comprometido, sem total quando o mês não tem).
+- Cada pote traz `committed`, a soma dos certos das categorias dele. O
+  comprometido é parte do previsto (o previsto nunca fica abaixo dos
+  certos), não uma soma a mais.
 
 Plano do mês (PLANO-14, PLANO-18, PLANO-19, PLANO-22, PLANO-23, AD-058):
 
@@ -114,10 +127,11 @@ from reports import regras
 from transactions.classes import mapa_de_classes
 from transactions.models import Transaction
 
-from . import entradas, padroes, plano
+from . import entradas, padroes, plano, repetidos
 from .calculo import dividir
 from .models import (
     CategoriaNaParte, GastoPlanejado, GestaoDoSalario, ItemDaDivisao, PartilhaDaSaida, PlanoDoMes, PrevistoAjustado,
+    RepeticaoDispensada,
 )
 from .padroes import categorias_principais
 from .referencias import historico, referencia_da_classe
@@ -335,18 +349,32 @@ def certos(usuario, ano, mes):
             'date': transacao.report_date.isoformat(),
             'amount': transacao.amount,
             'origin': origem_do_certo(transacao),
+            'status': transacao.status,
         })
     return resultado
 
 
 def _certo_em_json(certo):
-    return {**certo, 'amount': dinheiro(certo['amount'])}
+    return {
+        'id': certo['id'], 'key': certo.get('key'), 'description': certo['description'], 'date': certo['date'],
+        'amount': dinheiro(certo['amount']), 'origin': certo['origin'],
+    }
+
+
+def certos_e_repetidos(usuario, ano, mes):
+    """Os certos do mês com os gastos que se repetem e ainda não estão lançados, pela data (AD-069)."""
+    resultado = {categoria: list(lista) for categoria, lista in certos(usuario, ano, mes).items()}
+    for categoria, lista in repetidos.repetidos(usuario, ano, mes).items():
+        juntos = resultado.setdefault(categoria, [])
+        juntos.extend(lista)
+        juntos.sort(key=lambda certo: certo['date'])
+    return resultado
 
 
 def categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano):
     """As categorias principais ativas com a média, os certos, o ajuste, os planejados e o previsto."""
     medias = padroes.medias(usuario, ano, mes)
-    certos_do_mes = certos(usuario, ano, mes)
+    certos_do_mes = certos_e_repetidos(usuario, ano, mes)
     mes_ant, ano_ant = mes_anterior(mes, ano)
     do_mes_anterior = dict(
         Budget.objects.filter(user=usuario, year=ano_ant, month=mes_ant).values_list('category_id', 'amount_limit')
@@ -512,6 +540,8 @@ def montar(usuario, ano, mes):
             'accounts': plano.contas_em_json(parte),
             'accounts_split': contas_do_pote_em_json(parte, valor, previstos_nas_contas, recebidos),
             'transferred': dinheiro(transferidos.get(parte.pk, ZERO)),
+            # Os certos das categorias do pote, já dentro do previsto (AD-069)
+            'committed': dinheiro(sum((linha['soma_dos_certos'] for linha in das_categorias), ZERO)),
             'already_spent': dinheiro(ja_gastos.get(parte.pk, ZERO)),
             **_realizado_em_json(soma_do_realizado(das_categorias), previsto),
             'categories': [_categoria_em_json(linha) for linha in das_categorias],
@@ -562,7 +592,72 @@ def montar(usuario, ano, mes):
         # Sem escolha gravada: fora de todos os potes até o usuário escolher (PMES-15 a PMES-17, PMES-23)
         'to_distribute': [a_distribuir_em_json(linha) for linha in a_distribuir],
         'apply_preview': previa_da_aplicacao(usuario, ano, mes, linhas),
+        'committed': comprometido_do_mes(usuario, ano, mes, linhas, nomes_das_partes, total),
     }
+
+
+def comprometido_do_mes(usuario, ano, mes, linhas, nomes_das_partes, total):
+    """
+    O dinheiro comprometido do mês (AD-069): os certos de cada categoria, com
+    os que se repetem, e as despesas pendentes sem categoria, pela data, com
+    a situação e o pote de cada um, e as somas.
+    """
+    hoje = regras.hoje()
+    lista = []
+    for linha in linhas:
+        pote = linha['parte'] if em_pote(linha) else None
+        for certo in linha['certos']:
+            lista.append((certo, linha['categoria'], pote))
+    lista.extend((certo, None, None) for certo in repetidos.pendentes_sem_categoria(usuario, ano, mes))
+    lista.sort(key=lambda item: (item[0]['date'], item[0]['description']))
+    somas = {'total': ZERO, repetidos.PAGO: ZERO, 'a_pagar': ZERO, repetidos.REPETE: ZERO, 'fora': ZERO}
+    atrasados = 0
+    itens = []
+    for certo, categoria, pote in lista:
+        situacao = repetidos.situacao(certo, hoje)
+        valor = certo['amount']
+        somas['total'] += valor
+        if certo['origin'] == repetidos.REPETE:
+            somas[repetidos.REPETE] += valor
+        elif situacao == repetidos.PAGO:
+            somas[repetidos.PAGO] += valor
+        else:
+            somas['a_pagar'] += valor
+        if pote is None:
+            somas['fora'] += valor
+        atrasados += situacao == repetidos.ATRASADO
+        itens.append({
+            **_certo_em_json(certo),
+            'status': situacao,
+            'category': str(categoria.pk) if categoria else None,
+            'category_name': categoria.name if categoria else None,
+            'part': {'id': str(pote), 'name': nomes_das_partes[pote]} if pote else None,
+        })
+    return {
+        'total': dinheiro(somas['total']),
+        'paid': dinheiro(somas[repetidos.PAGO]),
+        'to_pay': dinheiro(somas['a_pagar']),
+        'repeats': dinheiro(somas[repetidos.REPETE]),
+        'outside': dinheiro(somas['fora']),
+        'late_count': atrasados,
+        'free': dinheiro(total - somas['total']) if total is not None else None,
+        'items': itens,
+    }
+
+
+@transaction.atomic
+def dispensar_repeticao(usuario, chave, categoria, repete):
+    """
+    "Não repete mais" grava a dispensa do gasto que se repete; `repete`
+    verdadeiro a desfaz (AD-069).
+    """
+    gestao, _ = GestaoDoSalario.objects.get_or_create(user=usuario)
+    if repete:
+        RepeticaoDispensada.objects.filter(gestao=gestao, chave=chave, categoria=categoria).delete()
+    else:
+        RepeticaoDispensada.objects.update_or_create(gestao=gestao, chave=chave, categoria=categoria)
+    # Só ids (AD-019)
+    logger.info('Repetição %s usuario=%s categoria=%s', 'retomada' if repete else 'dispensada', usuario.pk, categoria.pk)
 
 
 def total_a_dividir(total, origem, lista, destinos):

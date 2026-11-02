@@ -1,6 +1,6 @@
 # Partilha: o fluxo do mês
 
-Este é o documento único da página Partilha (`/salario`). Ele substitui as specs `gestao-do-salario`, `planejamento-das-partes` e `plano-do-mes-intuitivo`, que diziam coisas diferentes sobre a mesma página. As decisões de projeto continuam no `STATE.md` (AD-053 a AD-066). O visual segue a seção 7.1 do `DESIGN.md` do frontend.
+Este é o documento único da página Partilha (`/salario`). Ele substitui as specs `gestao-do-salario`, `planejamento-das-partes` e `plano-do-mes-intuitivo`, que diziam coisas diferentes sobre a mesma página. As decisões de projeto continuam no `STATE.md` (AD-053 a AD-069). O visual segue a seção 7.1 do `DESIGN.md` do frontend.
 
 ## A ideia
 
@@ -72,6 +72,22 @@ A revisão conta só o que saiu da conta onde a entrada caiu, da data dela até 
   - a despesa e a compra no cartão vão para o pote da categoria pelo mapa de categorias (AD-061) ou, sem mapa, pela classe.
 - **Ajuda para repartir, sem cálculo automático:** numa transferência para outra conta do usuário, a revisão mostra o que saiu dessa conta desde a transferência. Quem decide quanto daquilo veio da entrada é o usuário.
 
+### Dinheiro comprometido (AD-069)
+
+O usuário não pode achar que tem o salário inteiro livre quando parte dele já tem dono. A página mostra o comprometido do mês antes das etapas, logo abaixo do seletor do mês.
+
+- **O que entra no comprometido:**
+  - os gastos certos do mês, como hoje: pendentes, parcelas e recorrentes de cada categoria (as faturas importadas do Mobills chegam como despesas pendentes);
+  - os gastos que se repetem todo mês e ainda não foram lançados;
+  - as despesas pendentes sem categoria.
+- **Gasto que se repete.** Mesma descrição (sem acento, sem caixa e sem a marca de parcela) e mesma categoria, uma vez só por mês, em pelo menos 2 dos 3 meses da média, incluindo o mais recente, com valor variando até 10% do último. Ele aparece no dia mediano, com o último valor. A parcela seguinte leva o número seguinte ("Cadeira Gamer (4/5)"), e a última parcela (n/n) para de repetir. Gasto com mais de um lançamento no mesmo mês, como o supermercado, não é um gasto que se repete.
+- **Sem contar duas vezes.** Assim que aparece no mês um lançamento da mesma descrição e categoria, pago ou pendente, o gasto que se repete passa a ser aquele lançamento. O comprometido também é parte do previsto da categoria (o previsto nunca fica abaixo dele), e não uma soma a mais.
+- **Sugestão não é ação.** Nada é lançado sozinho. Cada gasto que se repete tem "Não repete mais", que vale para os meses seguintes e pode ser desfeito; se um gasto do grupo aparecer depois, ele volta a repetir.
+- **O resumo:** o salário do mês, o comprometido e o livre de verdade (salário menos comprometido), com o comprometido aberto em lançados a pagar, já pagos e que se repetem. Ao abrir, uma linha do tempo do mês, pela data, mostra cada gasto com o pote e a situação: pago, pendente, vai repetir ou atrasado (data passada e ainda não pago).
+- **Fora dos potes.** O que está comprometido em categorias sem pote, ou sem categoria, aparece num aviso próprio: esse dinheiro também sai do salário.
+- **Em cada pote:** "R$ X dos R$ Y já têm dono", e a barra do pote mostra o comprometido antes do resto do previsto.
+- Só os meses a partir do atual têm gastos que se repetem; os passados mostram o que aconteceu.
+
 ## O que saiu da página
 
 - A seção "Salário recebido" no topo: as entradas e o "Dividir" foram para as etapas 2 e 4.
@@ -79,7 +95,8 @@ A revisão conta só o que saiu da conta onde a entrada caiu, da data dela até 
 - A coluna lateral:
   - "Entradas do salário" foi para a etapa 2;
   - "Divisões recentes" foi para a etapa 4;
-  - "Comprometido no mês" e "Seu histórico" saíram.
+  - "Comprometido no mês" saiu da coluna e voltou como o resumo do comprometido acima das etapas (AD-069);
+  - "Seu histórico" saiu.
 - O assistente da primeira vez: a própria página, em etapas, faz esse papel.
 
 ## Como saber que funciona

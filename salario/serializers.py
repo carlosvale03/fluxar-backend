@@ -345,6 +345,16 @@ class PlannedExpenseSerializer(MonthSerializer):
     value = serializers.DecimalField(max_digits=12, decimal_places=2, validators=[validar_valor_positivo])
 
 
+class RepeatSerializer(MonthSerializer):
+    """
+    "Não repete mais" de um gasto que se repete (AD-069): a chave dele, a
+    categoria principal e `repeats` (falso dispensa; verdadeiro desfaz).
+    """
+    key = serializers.CharField(max_length=255, error_messages={'blank': CAMPO_OBRIGATORIO})
+    category = campo_de_categoria_do_plano()
+    repeats = serializers.BooleanField()
+
+
 def conferir_mes(dados, planejaveis):
     """Recusa com 400 `{detail}` a escrita num mês que não é o atual nem o seguinte (PLANO-25)."""
     if (dados['year'], dados['month']) not in planejaveis:

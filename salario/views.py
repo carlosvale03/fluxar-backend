@@ -26,7 +26,7 @@ from .referencias import referencias
 from .serializers import (
     SEM_PLANO_DE_DIVISAO, CategoryPartSerializer, DivisionCreateSerializer, DivisionPreviewSerializer,
     ForecastSerializer, IncomeDestinationSerializer, MonthIncomesSerializer, MonthPlanSerializer, MonthQuerySerializer, MonthSerializer, PlannedExpenseSerializer,
-    PlanSerializer, SalaryCategoriesSerializer, SimulateSerializer, conferir_mes, conferir_soma,
+    PlanSerializer, RepeatSerializer, SalaryCategoriesSerializer, SimulateSerializer, conferir_mes, conferir_soma,
 )
 
 PERMISSOES = [permissions.IsAuthenticated, RecursoLiberado('gestao_do_salario')]
@@ -455,3 +455,17 @@ class MonthPlanPlannedDetailView(APIView):
         conferir_mes({'year': ano, 'month': mes}, planejamento.meses_planejaveis())
         planejamento.excluir_planejado(request.user, gasto)
         return Response(planejamento.montar(request.user, ano, mes))
+
+
+class MonthPlanRepeatView(APIView):
+    """
+    `POST /salary/month-plan/repeats/`: marca um gasto que se repete como
+    "Não repete mais" com `{year, month, key, category, repeats: false}`, ou
+    desfaz com `repeats: true` (AD-069). Devolve o plano do mês.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def post(self, request):
+        dados = mes_planejavel(request, RepeatSerializer)
+        planejamento.dispensar_repeticao(request.user, dados['key'], dados['category'], dados['repeats'])
+        return Response(planejamento.montar(request.user, dados['year'], dados['month']))

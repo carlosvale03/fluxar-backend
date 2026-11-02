@@ -18,6 +18,8 @@ Gestão do salário (AD-026, AD-053).
   PLANO-37, AD-058).
 - `EntradaDoMes`: cada receita escolhida para formar o total de um mês
   (PMES-03, PMES-04, AD-060), com o destino dela (AD-066).
+- `RepeticaoDispensada`: o gasto que se repete marcado como "Não repete
+  mais" (AD-069).
 
 As transações geradas levam o id da divisão em
 `Transaction.divisao_do_salario`, um UUID sem FK, para não criar dependência
@@ -319,3 +321,23 @@ class EntradaDoMes(models.Model):
 
     def __str__(self):
         return f'Entrada do mês {self.pk}'
+
+
+class RepeticaoDispensada(models.Model):
+    """
+    Um gasto que se repete marcado como "Não repete mais" (AD-069), pela
+    chave da descrição e pela categoria principal. Vale até aparecer um gasto
+    do grupo depois de `dispensada_em`.
+    """
+    gestao = models.ForeignKey(GestaoDoSalario, on_delete=models.CASCADE, related_name='repeticoes_dispensadas')
+    chave = models.CharField(max_length=255)
+    categoria = models.ForeignKey('transactions.Category', on_delete=models.CASCADE, related_name='+')
+    dispensada_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['gestao', 'chave', 'categoria'], name='repeticao_dispensada_uma_vez'),
+        ]
+
+    def __str__(self):
+        return f'Repetição dispensada {self.pk}'
