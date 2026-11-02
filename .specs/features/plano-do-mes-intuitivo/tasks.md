@@ -819,7 +819,7 @@ Uma categoria que muda de pote usa transição de layout do `framer-motion`. Man
   - plano travado com o nome do recurso;
   - sem plano salvo, "Salve um plano de divisão para planejar as partes.".
 - [x] `plano-do-mes.test.tsx` atualizado sem perder os casos de PLANO-25 e PLANO-31
-- [ ] Build gate do frontend no fim da fase
+- [x] Build gate do frontend no fim da fase
 
 **Tests**: unit
 **Gate**: quick (frontend)
@@ -848,7 +848,7 @@ Uma categoria que muda de pote usa transição de layout do `framer-motion`. Man
 
 **Done when**:
 
-- [ ] Testes:
+- [x] Testes:
   - abre no passo 1 com `first_time`;
   - não avança sem confirmar;
   - o passo 2 mostra "Aceitar sugestões";
@@ -856,7 +856,7 @@ Uma categoria que muda de pote usa transição de layout do `framer-motion`. Man
   - "Fazer depois" fecha e chama a rota;
   - concluir mostra "Configuração salva. Nos próximos meses é só conferir e aplicar.";
   - com `first_time` falso, não abre.
-- [ ] Gate check passes: `npx vitest run tests/salario`
+- [x] Gate check passes: `npx vitest run tests/salario`
 
 **Tests**: unit
 **Gate**: quick (frontend)
@@ -879,12 +879,12 @@ Uma categoria que muda de pote usa transição de layout do `framer-motion`. Man
 
 **Done when**:
 
-- [ ] Testes:
+- [x] Testes:
   - Mercado aparece com a média de R$ 234,00, os gastos de agosto, setembro e outubro e "Necessidades";
   - uma categoria sem linha aparece com "A distribuir";
   - o painel não tem campo de valor nem botões de aceitar, editar ou recusar.
-- [ ] `padroes.test.tsx` passa a cobrir a consulta, com o motivo no commit
-- [ ] Gate check passes: `npx vitest run tests/salario`
+- [x] `padroes.test.tsx` passa a cobrir a consulta, com o motivo no commit
+- [x] Gate check passes: `npx vitest run tests/salario`
 
 **Tests**: unit
 **Gate**: quick (frontend)
@@ -907,10 +907,10 @@ Uma categoria que muda de pote usa transição de layout do `framer-motion`. Man
 
 **Done when**:
 
-- [ ] Testes:
+- [x] Testes:
   - com `month_salary` de R$ 4.437,00, "Com o salário de novembro (R$ 4.437,00)" e Necessidades (55%) com R$ 2.440,35;
   - sem ele, o texto e o valor de hoje.
-- [ ] Gate check passes: `npx vitest run tests/salario`
+- [x] Gate check passes: `npx vitest run tests/salario`
 
 **Tests**: unit
 **Gate**: quick (frontend)
@@ -933,8 +933,8 @@ Uma categoria que muda de pote usa transição de layout do `framer-motion`. Man
 
 **Done when**:
 
-- [ ] Testes que procuram textos atualizados; um teste confere que a página da Partilha não mostra a palavra "parte" em nenhum texto visível
-- [ ] Build gate do frontend: `npx tsc --noEmit -p . --incremental false && npm test`, `npm run lint` sem erros novos e `npm run build`
+- [x] Testes que procuram textos atualizados; um teste confere que a página da Partilha não mostra a palavra "parte" em nenhum texto visível
+- [x] Build gate do frontend: `npx tsc --noEmit -p . --incremental false && npm test`, `npm run lint` sem erros novos e `npm run build`
 
 **Tests**: unit
 **Gate**: build (frontend)

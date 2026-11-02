@@ -288,7 +288,7 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-19 | P1: Categorias nos potes, definidas uma vez | T14 | Implementing |
 | PMES-20 | P1: Categorias nos potes, definidas uma vez | T5, T14 | Implementing |
 | PMES-21 | P1: Categorias nos potes, definidas uma vez | T17 | Implementing |
-| PMES-22 | P1: Categorias nos potes, definidas uma vez | - | Pending |
+| PMES-22 | P1: Categorias nos potes, definidas uma vez | inline (fora das tarefas) | Implementing |
 | PMES-23 | P1: Categorias nos potes, definidas uma vez | T5, T15 | Implementing |
 | PMES-24 | P1: Categorias nos potes, definidas uma vez | T14 | Implementing |
 | PMES-25 | P1: Potes numa coluna, sem ruído | T17, T20 | Implementing |
@@ -306,21 +306,21 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-37 | P1: Previsto recalculado todo mês | T6 | Implementing |
 | PMES-38 | P1: Previsto recalculado todo mês | T6, T16 | Implementing |
 | PMES-39 | P1: Previsto recalculado todo mês | T6, T16 | Implementing |
-| PMES-40 | P1: Assistente da primeira vez | T6 | Implementing |
-| PMES-41 | P1: Assistente da primeira vez | - | Pending |
-| PMES-42 | P1: Assistente da primeira vez | - | Pending |
-| PMES-43 | P1: Assistente da primeira vez | - | Pending |
-| PMES-44 | P1: Assistente da primeira vez | T6, T10, T11 | Implementing |
-| PMES-45 | P1: Assistente da primeira vez | - | Pending |
+| PMES-40 | P1: Assistente da primeira vez | T6, T21 | Implementing |
+| PMES-41 | P1: Assistente da primeira vez | T21 | Implementing |
+| PMES-42 | P1: Assistente da primeira vez | T21 | Implementing |
+| PMES-43 | P1: Assistente da primeira vez | T21 | Implementing |
+| PMES-44 | P1: Assistente da primeira vez | T6, T10, T11, T21 | Implementing |
+| PMES-45 | P1: Assistente da primeira vez | T21 | Implementing |
 | PMES-46 | P2: Conferir e aplicar o mês | T19 | Implementing |
 | PMES-47 | P2: Conferir e aplicar o mês | T26 | Implementing |
 | PMES-48 | P2: Conferir e aplicar o mês | T6, T26 | Implementing |
 | PMES-49 | P2: Conferir e aplicar o mês | T26 | Implementing |
-| PMES-50 | P2: Um valor de salário na Partilha | T8 | Implementing |
-| PMES-51 | P2: Um valor de salário na Partilha | T8 | Implementing |
-| PMES-52 | P2: Um valor de salário na Partilha | - | Pending |
+| PMES-50 | P2: Um valor de salário na Partilha | T8, T23 | Implementing |
+| PMES-51 | P2: Um valor de salário na Partilha | T8, T23 | Implementing |
+| PMES-52 | P2: Um valor de salário na Partilha | T24 | Implementing |
 | PMES-53 | P1: Previsto recalculado todo mês | T6, T16 | Implementing |
-| PMES-54 | P1: Previsto recalculado todo mês | T7, T10, T11 | Implementing |
+| PMES-54 | P1: Previsto recalculado todo mês | T7, T10, T11, T22 | Implementing |
 | PMES-55 | P1: Previsto recalculado todo mês | T7, T10 | Implementing |
 | PMES-56 | P1: Tela que se lê de relance | T19 | Implementing |
 | PMES-57 | P1: Tela que se lê de relance | T25 | Implementing |
@@ -330,7 +330,7 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-61 | P1: Tela que se lê de relance | T26 | Implementing |
 | PMES-62 | P1: Tela que se lê de relance | T25, T20 | Implementing |
 
-**Coverage:** 62 total, 40 mapped to tasks, 22 unmapped ⚠️
+**Coverage:** 62 total, 62 mapped to tasks, 0 unmapped
 
 ---
 
