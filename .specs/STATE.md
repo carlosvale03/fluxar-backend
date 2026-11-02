@@ -506,6 +506,14 @@
 - **Date**: 2026-11-01
 - **Status**: active
 
+### AD-064
+- **Decision**: A Partilha é um fluxo só, por mês: Plano → Entradas → Potes → Aplicação. A divisão do recebimento (transferências para as contas dos potes, descontando o que já saiu, AD-057) passa a ser a segunda ação da Aplicação, por entrada do mês, ao lado da aplicação nas Rotas. Qualquer entrada escolhida para o mês pode ser dividida, mesmo fora das categorias de salário. A página perde a seção "Salário recebido", o cartão "Seu plano" separado, a coluna lateral e o assistente da primeira vez. As specs `gestao-do-salario`, `planejamento-das-partes` e `plano-do-mes-intuitivo` saem e dão lugar a `.specs/features/partilha/fluxo.md`.
+- **Reason**: decisão do usuário: duas seções que dividiam o salário na mesma página, uma considerando o que já saiu e outra não, confundiam; e as três specs da página diziam coisas diferentes.
+- **Trade-off**: as regras detalhadas que estavam nas specs ficam só no código, nos testes e nestas decisões.
+- **Scope**: gestao-do-salario, planejamento-das-partes, plano-do-mes-intuitivo (página Partilha).
+- **Date**: 2026-11-02
+- **Status**: active
+
 ## Handoff
 
 - **Feature**: `plano-do-mes-intuitivo` concluída, nos dois repositórios
