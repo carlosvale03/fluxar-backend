@@ -12,7 +12,7 @@ from decimal import Decimal
 from rest_framework.exceptions import ValidationError
 
 from salario import entradas
-from salario.models import EntradaDoMes, GestaoDoSalario, PlanoDoMes
+from salario.models import DivisaoDoSalario, EntradaDoMes, GestaoDoSalario, PlanoDoMes
 from transactions.models import Category
 
 from .base import SalarioTestCase, categoria, despesa, hoje_em, receita
@@ -169,6 +169,19 @@ class UsoEmOutroMesTests(EntradasTestCase):
             {'date': '2026-10-30', 'amount': '437.00', 'account_name': 'Corrente A',
              'category_name': 'Vale alimentação', 'status': 'COMPLETED'},
         )
+
+
+    def test_a_entrada_diz_se_ja_foi_dividida_e_se_pode_ser(self):
+        # AD-064: "Dividida em dd/mm" ou "A dividir" na etapa Entradas
+        DivisaoDoSalario.objects.create(
+            user=self.a.usuario, recebimento=self.vale, recebimento_ref=self.vale.pk,
+            valor_recebido=Decimal('437.00'), total=Decimal('437.00'), livre=Decimal('0.00'),
+        )
+
+        lista = {item['description']: item for item in entradas.listagem(self.a.usuario, 2026, 11)}
+
+        self.assertEqual(lista['Vale alimentação']['division']['id'], str(DivisaoDoSalario.objects.get().pk))
+        self.assertEqual((lista['Bolsa IC']['division'], lista['Bolsa IC']['can_divide']), (None, True))
 
 
 class ConfirmarTests(EntradasTestCase):

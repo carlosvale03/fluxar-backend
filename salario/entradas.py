@@ -27,12 +27,13 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from accounts.faturas import dia_no_mes, mes_anterior, mes_seguinte
+from core.datas import BRASILIA
 from core.valores import dinheiro
 from reports import regras
 from transactions.models import Transaction
 
 from . import plano
-from .models import EntradaDoMes, GestaoDoSalario, PlanoDoMes
+from .models import DivisaoDoSalario, EntradaDoMes, GestaoDoSalario, PlanoDoMes
 
 logger = logging.getLogger(__name__)
 
@@ -194,7 +195,12 @@ def total(usuario, ano, mes, plano_do_mes=None):
 
 
 def entrada_em_json(transacao):
-    """Uma receita na lista de entradas e no total do mês (PMES-01, PMES-08)."""
+    """
+    Uma receita na lista de entradas e no total do mês (PMES-01, PMES-08).
+    `division` é a divisão ativa dela (`{id, date}`), e `can_divide` diz se
+    ela pode ser dividida: efetivada e com conta (AD-064).
+    """
+    divisao = DivisaoDoSalario.objects.filter(recebimento_ref=transacao.pk, desfeita_em__isnull=True).first()
     return {
         'id': str(transacao.pk),
         'date': transacao.date.isoformat(),
@@ -205,6 +211,13 @@ def entrada_em_json(transacao):
         'category_name': transacao.category.name if transacao.category_id else None,
         'amount': dinheiro(transacao.amount),
         'status': transacao.status,
+        'division': (
+            {'id': str(divisao.pk), 'date': timezone.localtime(divisao.criada_em, BRASILIA).date().isoformat()}
+            if divisao else None
+        ),
+        'can_divide': (
+            transacao.status == 'COMPLETED' and transacao.account_id is not None and not transacao.is_balance_adjustment
+        ),
     }
 
 

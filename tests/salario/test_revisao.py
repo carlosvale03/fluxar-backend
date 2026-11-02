@@ -7,7 +7,7 @@ from datetime import date, datetime, timezone as dt_timezone
 from decimal import Decimal
 from unittest import mock
 
-from salario.models import DivisaoDoSalario
+from salario.models import DivisaoDoSalario, EntradaDoMes, GestaoDoSalario, PlanoDoMes
 from transactions.models import Category, Transaction
 
 from .base import (
@@ -164,6 +164,17 @@ class RevisaoTests(SalarioTestCase):
 
                 self.assertEqual(resposta.status_code, 400)
                 self.assertEqual(resposta.data, NAO_E_SALARIO)
+
+    def test_entrada_do_mes_fora_das_categorias_de_salario_pode_ser_dividida(self):
+        # AD-064: a receita escolhida como entrada do mês é dividida na Aplicação
+        investimento = Category.objects.get(user=self.a.usuario, name='Investimento', type='INCOME')
+        entrada = receita(self.a, categoria=investimento)
+        plano_do_mes = PlanoDoMes.objects.create(gestao=GestaoDoSalario.objects.get(user=self.a.usuario), ano=2026, mes=10)
+        EntradaDoMes.objects.create(plano=plano_do_mes, transacao=entrada)
+
+        resposta = self.revisar(entrada)
+
+        self.assertEqual(resposta.status_code, 200)
 
     def test_salario_ja_dividido_e_recusado(self):
         DivisaoDoSalario.objects.create(

@@ -48,7 +48,7 @@ from transactions.services import TransactionService
 
 from . import plano, saidas
 from .calculo import ZERO, AjustesAcimaDoRecebido, dividir
-from .models import CONTA, META, DivisaoDoSalario, ItemDaDivisao, SaidaDescontada
+from .models import CONTA, META, DivisaoDoSalario, EntradaDoMes, ItemDaDivisao, SaidaDescontada
 from .serializers import conta_disponivel, meta_disponivel
 
 logger = logging.getLogger(__name__)
@@ -76,15 +76,17 @@ class DivisaoDesfeita(APIException):
 
 def recebimento_valido(usuario, transacao, categorias=None):
     """
-    Receita efetivada, com conta, numa categoria de salário do usuário e que
-    não é ajuste de saldo (SALARIO-40). A importada também vale (SALARIO-24).
+    Receita efetivada, com conta, que não é ajuste de saldo e que está numa
+    categoria de salário do usuário ou foi escolhida como entrada de um mês
+    (SALARIO-40, AD-064). A importada também vale (SALARIO-24).
     """
     if categorias is None:
         categorias = plano.categorias_de_salario(usuario)
     return (
         transacao is not None and transacao.user_id == usuario.pk and transacao.type == 'INCOME'
         and transacao.status == 'COMPLETED' and transacao.account_id is not None
-        and not transacao.is_balance_adjustment and transacao.category_id in categorias
+        and not transacao.is_balance_adjustment
+        and (transacao.category_id in categorias or EntradaDoMes.objects.filter(transacao_id=transacao.pk).exists())
     )
 
 

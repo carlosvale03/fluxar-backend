@@ -75,7 +75,7 @@ class ListaTests(ApiEntradasTestCase):
             'id': str(self.bolsa.pk), 'date': '2026-10-30', 'description': 'Bolsa IC',
             'account': str(self.a.conta.pk), 'account_name': 'Corrente A',
             'category': str(self.a.salario.pk), 'category_name': 'Salário',
-            'amount': '4000.00', 'status': 'COMPLETED',
+            'amount': '4000.00', 'status': 'COMPLETED', 'division': None, 'can_divide': True,
             'selected': False, 'suggested': True, 'used_in': None,
         })
 
