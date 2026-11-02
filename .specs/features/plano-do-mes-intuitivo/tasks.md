@@ -652,7 +652,7 @@ A medição segue o `DESIGN.md`.
 
 **Done when**:
 
-- [ ] Testes:
+- [x] Testes:
   - cartão com valor, previsto e livre;
   - o nível do pote tem a altura da razão previsto sobre valor e a cor do pote;
   - Diversão com previsto de R$ 633,90 e valor de R$ 470,36 vem aberta com "Passa R$ 163,54" e o nível em cor de alerta;
@@ -660,8 +660,8 @@ A medição segue o `DESIGN.md`.
   - sem gasto, nada de realizado;
   - pote vazio com "Adicionar categorias" move a categoria escolhida;
   - o aviso de excesso não usa borda lateral.
-- [ ] `parte-do-mes.test.tsx` substituído por `pote-do-mes.test.tsx`, mantendo os casos de PLANO-14, PLANO-22 e PLANO-33 adaptados
-- [ ] Gate check passes: `npx vitest run tests/salario`
+- [x] `parte-do-mes.test.tsx` substituído por `pote-do-mes.test.tsx`, mantendo os casos de PLANO-14, PLANO-22 e PLANO-33 adaptados
+- [x] Gate check passes: `npx vitest run tests/salario`
 
 **Tests**: unit
 **Gate**: quick (frontend)
@@ -684,11 +684,11 @@ A medição segue o `DESIGN.md`.
 
 **Done when**:
 
-- [ ] Testes:
+- [x] Testes:
   - recolhido por padrão, com o total;
   - abrir mostra as categorias;
   - sem categorias com previsto, o grupo não aparece.
-- [ ] Gate check passes: `npx vitest run tests/salario`
+- [x] Gate check passes: `npx vitest run tests/salario`
 
 **Tests**: unit
 **Gate**: quick (frontend)
@@ -713,13 +713,13 @@ A medição segue o `DESIGN.md`.
 
 **Done when**:
 
-- [ ] Testes:
+- [x] Testes:
   - com entradas sugeridas, "Entradas" é a da vez com "Confirme as entradas";
   - com entradas confirmadas e 3 categorias a distribuir, "Entradas" está concluída e "Potes" mostra "3 categorias a distribuir";
   - com um pote estourado, aparece "Diversão passa R$ 163,54";
   - cada item leva ao bloco certo;
   - plano aplicado deixa as três concluídas.
-- [ ] Gate check passes: `npx vitest run tests/salario`
+- [x] Gate check passes: `npx vitest run tests/salario`
 
 **Tests**: unit
 **Gate**: quick (frontend)
@@ -746,13 +746,13 @@ A medição segue o `DESIGN.md`.
 
 **Done when**:
 
-- [ ] Testes:
+- [x] Testes:
   - com Bolsa IC (R$ 4.000) e Vale (R$ 437) e seis potes, o rótulo de leitor de tela lista as duas entradas e os seis potes em reais;
   - cada pote aparece com nome e valor;
   - a faixa maior é a do pote de maior valor;
   - com `matchMedia` de largura menor que 768px, aparece a barra de 100% com os mesmos potes;
   - com `prefers-reduced-motion`, nenhuma classe de animação é aplicada.
-- [ ] Gate check passes: `npx vitest run tests/salario`
+- [x] Gate check passes: `npx vitest run tests/salario`
 
 **Tests**: unit
 **Gate**: quick (frontend)
@@ -779,12 +779,12 @@ A medição segue o `DESIGN.md`.
 
 **Done when**:
 
-- [ ] Testes:
+- [x] Testes:
   - a barra mostra previsto, livre e "1 pote passa do valor";
   - sem pendências, "Pronto para aplicar" e "Aplicar nas Rotas" é o único botão dourado da seção;
   - aplicar mostra "Vai criar 2 Rotas e atualizar 1", e "Cancelar" não chama a API;
   - confirmar chama a API e mostra "Aplicado nas Rotas em 01/11/2026. As mudanças vão direto para as Rotas.".
-- [ ] Gate check passes: `npx vitest run tests/salario`
+- [x] Gate check passes: `npx vitest run tests/salario`
 
 **Tests**: unit
 **Gate**: quick (frontend)
@@ -811,14 +811,14 @@ Uma categoria que muda de pote usa transição de layout do `framer-motion`. Man
 
 **Done when**:
 
-- [ ] Testes:
+- [x] Testes:
   - ordem dos blocos (etapas, total com fluxo, a distribuir, potes, fora dos potes, barra de ação) numa coluna;
   - com `prefers-reduced-motion`, nenhuma animação de entrada;
   - "Escolher entradas" abre a lista;
   - mês passado só para leitura;
   - plano travado com o nome do recurso;
   - sem plano salvo, "Salve um plano de divisão para planejar as partes.".
-- [ ] `plano-do-mes.test.tsx` atualizado sem perder os casos de PLANO-25 e PLANO-31
+- [x] `plano-do-mes.test.tsx` atualizado sem perder os casos de PLANO-25 e PLANO-31
 - [ ] Build gate do frontend no fim da fase
 
 **Tests**: unit

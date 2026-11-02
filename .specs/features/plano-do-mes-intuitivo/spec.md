@@ -280,27 +280,27 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-11 | P1: Salário do mês escolhido pelo usuário | T4, T13 | Implementing |
 | PMES-12 | P1: Salário do mês escolhido pelo usuário | T3, T4, T13 | Implementing |
 | PMES-13 | P1: Salário do mês escolhido pelo usuário | T4, T13 | Implementing |
-| PMES-14 | P1: Salário do mês escolhido pelo usuário | T9, T12 | Implementing |
+| PMES-14 | P1: Salário do mês escolhido pelo usuário | T9, T12, T20 | Implementing |
 | PMES-15 | P1: Categorias nos potes, definidas uma vez | T5 | Implementing |
 | PMES-16 | P1: Categorias nos potes, definidas uma vez | T5, T15 | Implementing |
 | PMES-17 | P1: Categorias nos potes, definidas uma vez | T5, T15 | Implementing |
 | PMES-18 | P1: Categorias nos potes, definidas uma vez | T5, T10, T11, T15 | Implementing |
 | PMES-19 | P1: Categorias nos potes, definidas uma vez | T14 | Implementing |
 | PMES-20 | P1: Categorias nos potes, definidas uma vez | T5, T14 | Implementing |
-| PMES-21 | P1: Categorias nos potes, definidas uma vez | - | Pending |
+| PMES-21 | P1: Categorias nos potes, definidas uma vez | T17 | Implementing |
 | PMES-22 | P1: Categorias nos potes, definidas uma vez | - | Pending |
 | PMES-23 | P1: Categorias nos potes, definidas uma vez | T5, T15 | Implementing |
 | PMES-24 | P1: Categorias nos potes, definidas uma vez | T14 | Implementing |
-| PMES-25 | P1: Potes numa coluna, sem ruído | - | Pending |
-| PMES-26 | P1: Potes numa coluna, sem ruído | - | Pending |
-| PMES-27 | P1: Potes numa coluna, sem ruído | - | Pending |
+| PMES-25 | P1: Potes numa coluna, sem ruído | T17, T20 | Implementing |
+| PMES-26 | P1: Potes numa coluna, sem ruído | T17 | Implementing |
+| PMES-27 | P1: Potes numa coluna, sem ruído | T17 | Implementing |
 | PMES-28 | P1: Potes numa coluna, sem ruído | T16 | Implementing |
 | PMES-29 | P1: Potes numa coluna, sem ruído | T16 | Implementing |
-| PMES-30 | P1: Potes numa coluna, sem ruído | - | Pending |
-| PMES-31 | P1: Potes numa coluna, sem ruído | - | Pending |
-| PMES-32 | P1: Potes numa coluna, sem ruído | T5 | Implementing |
+| PMES-30 | P1: Potes numa coluna, sem ruído | T17 | Implementing |
+| PMES-31 | P1: Potes numa coluna, sem ruído | T17 | Implementing |
+| PMES-32 | P1: Potes numa coluna, sem ruído | T5, T18 | Implementing |
 | PMES-33 | P1: Potes numa coluna, sem ruído | T16 | Implementing |
-| PMES-34 | P1: Potes numa coluna, sem ruído | - | Pending |
+| PMES-34 | P1: Potes numa coluna, sem ruído | T17 | Implementing |
 | PMES-35 | P1: Previsto recalculado todo mês | T7 | Implementing |
 | PMES-36 | P1: Previsto recalculado todo mês | T6 | Implementing |
 | PMES-37 | P1: Previsto recalculado todo mês | T6 | Implementing |
@@ -312,23 +312,23 @@ Origem: conversa com o usuário em 01/11/2026, depois da avaliação com as skil
 | PMES-43 | P1: Assistente da primeira vez | - | Pending |
 | PMES-44 | P1: Assistente da primeira vez | T6, T10, T11 | Implementing |
 | PMES-45 | P1: Assistente da primeira vez | - | Pending |
-| PMES-46 | P2: Conferir e aplicar o mês | - | Pending |
-| PMES-47 | P2: Conferir e aplicar o mês | - | Pending |
-| PMES-48 | P2: Conferir e aplicar o mês | T6 | Implementing |
-| PMES-49 | P2: Conferir e aplicar o mês | - | Pending |
+| PMES-46 | P2: Conferir e aplicar o mês | T19 | Implementing |
+| PMES-47 | P2: Conferir e aplicar o mês | T26 | Implementing |
+| PMES-48 | P2: Conferir e aplicar o mês | T6, T26 | Implementing |
+| PMES-49 | P2: Conferir e aplicar o mês | T26 | Implementing |
 | PMES-50 | P2: Um valor de salário na Partilha | T8 | Implementing |
 | PMES-51 | P2: Um valor de salário na Partilha | T8 | Implementing |
 | PMES-52 | P2: Um valor de salário na Partilha | - | Pending |
 | PMES-53 | P1: Previsto recalculado todo mês | T6, T16 | Implementing |
 | PMES-54 | P1: Previsto recalculado todo mês | T7, T10, T11 | Implementing |
 | PMES-55 | P1: Previsto recalculado todo mês | T7, T10 | Implementing |
-| PMES-56 | P1: Tela que se lê de relance | - | Pending |
-| PMES-57 | P1: Tela que se lê de relance | - | Pending |
-| PMES-58 | P1: Tela que se lê de relance | - | Pending |
+| PMES-56 | P1: Tela que se lê de relance | T19 | Implementing |
+| PMES-57 | P1: Tela que se lê de relance | T25 | Implementing |
+| PMES-58 | P1: Tela que se lê de relance | T25 | Implementing |
 | PMES-59 | P1: Tela que se lê de relance | T16 | Implementing |
-| PMES-60 | P1: Tela que se lê de relance | - | Pending |
-| PMES-61 | P1: Tela que se lê de relance | - | Pending |
-| PMES-62 | P1: Tela que se lê de relance | - | Pending |
+| PMES-60 | P1: Tela que se lê de relance | T17 | Implementing |
+| PMES-61 | P1: Tela que se lê de relance | T26 | Implementing |
+| PMES-62 | P1: Tela que se lê de relance | T25, T20 | Implementing |
 
 **Coverage:** 62 total, 40 mapped to tasks, 22 unmapped ⚠️
 
