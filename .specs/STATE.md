@@ -566,6 +566,8 @@
 
 - **Feature**: Partilha em fluxo único (AD-064), por cima do `plano-do-mes-intuitivo`. O documento da página é `.specs/features/partilha/fluxo.md`; as specs antigas da Partilha saíram.
 - **Completed**:
+  - dinheiro comprometido acima das etapas (AD-069): certos, gastos que se repetem com "Não repete mais" e pendentes sem categoria, com a linha do tempo, o aviso de fora dos potes e o comprometido na barra de cada pote; migração `salario.0010`;
+  - dinheiro em conta no resumo (AD-070): interruptor, contas escolhidas numa janela com busca, sem o salário que caiu nelas; migração `salario.0011`;
   - página em 4 etapas (Plano, Entradas, Potes, Aplicação), sem "Salário recebido", sem o cartão "Seu plano" separado, sem a coluna lateral e sem o assistente;
   - a divisão por entrada foi para a Aplicação, ao lado das Rotas;
   - qualquer entrada do mês pode ser dividida, e o plano informa a divisão de cada entrada;
