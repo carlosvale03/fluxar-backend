@@ -12,7 +12,7 @@ from accounts.models import Account
 from salario import entradas, planejamento
 from salario.models import EntradaDoMes, GestaoDoSalario, ParteDoPlano, PlanoDoMes
 
-from .base import URL_DIVISOES, SalarioTestCase, hoje_em, parte, receita
+from .base import URL_DIVISOES, SalarioTestCase, despesa, hoje_em, parte, receita
 
 URL_ENTRADAS = '/api/salary/month-plan/incomes/'
 URL_PLANO_DO_MES = '/api/salary/month-plan/'
@@ -264,6 +264,19 @@ class ValorDosPotesTests(DestinoTestCase):
             [('Necessidades', '2200.00'), ('Lazer', '0.00'), ('Guardar', '600.00')],
         )
         self.assertEqual(self.entrada(corpo, self.bolsa)['state'], 'dividida')
+
+    def test_already_spent_soma_as_saidas_descontadas_de_cada_pote(self):
+        # AD-065: o pote mostra o transferido e o que já tinha saído dele antes da divisão
+        self.confirmar(self.bolsa, self.vale)
+        gasto = despesa(self.a, '534.00', date(2026, 10, 31))
+
+        resposta = self.client.post(URL_DIVISOES, {
+            'receipt': str(self.bolsa.pk), 'outflows': {str(gasto.pk): str(self.necessidades.pk)},
+        }, format='json')
+        self.assertEqual(resposta.status_code, 201, resposta.data)
+
+        necessidades = next(p for p in self.montar()['parts'] if p['name'] == 'Necessidades')
+        self.assertEqual((necessidades['transferred'], necessidades['already_spent']), ('1666.00', '534.00'))
 
     def test_estado_ja_no_pote_so_quando_a_conta_e_do_pote_de_destino(self):
         self.confirmar(self.bolsa, self.vale, destinations={

@@ -34,7 +34,8 @@ Plano do mês (PLANO-14, PLANO-18, PLANO-19, PLANO-22, PLANO-23, AD-058):
   "Dividir" do mês (ou o valor esperado, sem entradas): os fixos primeiro e
   os percentuais sobre o que sobra (AD-056); somam-se a ele as entradas
   "Tudo para" a parte (AD-066). `transferred` é o que as divisões ativas
-  das entradas do mês já transferiram para ela.
+  das entradas do mês já transferiram para ela, e `already_spent`, o que
+  elas descontaram dela pelas saídas desde a entrada (AD-065).
 - No rascunho, o previsto de cada categoria é o ajuste do mês, quando
   existe; senão, o maior valor entre a média do mês (`padroes.medias`,
   PMES-35) e a soma dos certos, mais os gastos planejados (PMES-36, AD-063).
@@ -390,7 +391,7 @@ def montar(usuario, ano, mes):
     destinos = entradas.destinos_do_total(usuario, ano, mes, origem, do_total, partes)
     a_dividir = total_a_dividir(total, origem, do_total, destinos)
     valores = valores_dos_potes(partes, a_dividir, do_total, destinos)
-    transferidos = transferido_aos_potes(do_total)
+    transferidos, ja_gastos = dividido_aos_potes(do_total)
     linhas = _categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa(usuario, gestao, partes))
     sugestoes = sugestoes_de_parte(usuario, gestao, partes)
     nomes_das_partes = {parte.pk: parte.nome for parte in partes}
@@ -414,9 +415,11 @@ def montar(usuario, ano, mes):
             'forecast_total': dinheiro(previsto),
             'free': dinheiro(valor - previsto) if valor is not None else None,
             'excess': dinheiro(max(ZERO, previsto - valor)) if valor is not None else None,
-            # As contas do pote e o que as divisões das entradas do mês já transferiram para ele (AD-066)
+            # As contas do pote e o que as divisões das entradas do mês já
+            # transferiram para ele ou descontaram dele pelas saídas (AD-065, AD-066)
             'accounts': plano.contas_em_json(parte),
             'transferred': dinheiro(transferidos.get(parte.pk, ZERO)),
+            'already_spent': dinheiro(ja_gastos.get(parte.pk, ZERO)),
             **_realizado_em_json(soma_do_realizado(das_categorias), previsto),
             'categories': [_categoria_em_json(linha) for linha in das_categorias],
         })
@@ -496,28 +499,32 @@ def valores_dos_potes(partes, a_dividir, lista, destinos):
     return valores
 
 
-def transferido_aos_potes(lista):
+def dividido_aos_potes(lista):
     """
-    `{id do pote: soma}` do que as divisões ativas das entradas transferiram
-    para cada pote: os itens que geraram transação, pelo valor menos as
-    saídas descontadas neles (AD-065, AD-066).
+    `({id do pote: transferido}, {id do pote: já gasto})` das divisões ativas
+    das entradas: o transferido soma os itens que geraram transação, pelo
+    valor menos as saídas descontadas neles; o já gasto soma as saídas
+    descontadas de cada pote, com ou sem transferência (AD-065, AD-066).
     """
     itens = list(
         ItemDaDivisao.objects.filter(
             divisao__recebimento_ref__in=[t.pk for t in lista], divisao__desfeita_em__isnull=True,
-            parte__isnull=False, transfer_id__isnull=False,
-        ).values_list('pk', 'parte_id', 'valor')
+            parte__isnull=False,
+        ).values_list('pk', 'parte_id', 'valor', 'transfer_id')
     )
     if not itens:
-        return {}
+        return {}, {}
     gastos = dict(
-        PartilhaDaSaida.objects.filter(item_id__in=[pk for pk, _, _ in itens])
+        PartilhaDaSaida.objects.filter(item_id__in=[item[0] for item in itens])
         .values('item_id').order_by().annotate(soma=Sum('valor')).values_list('item_id', 'soma')
     )
-    resultado = {}
-    for pk, parte, valor in itens:
-        resultado[parte] = resultado.get(parte, ZERO) + max(ZERO, valor - gastos.get(pk, ZERO))
-    return resultado
+    transferidos, ja_gastos = {}, {}
+    for pk, parte, valor, transfer_id in itens:
+        gasto = gastos.get(pk, ZERO)
+        ja_gastos[parte] = ja_gastos.get(parte, ZERO) + gasto
+        if transfer_id is not None:
+            transferidos[parte] = transferidos.get(parte, ZERO) + max(ZERO, valor - gasto)
+    return transferidos, ja_gastos
 
 
 def primeira_vez(gestao):
