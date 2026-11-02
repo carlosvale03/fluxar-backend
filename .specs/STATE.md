@@ -557,11 +557,12 @@
   - gates: frontend com 754 testes, tsc, lint sem erros novos e build; backend com os testes da Partilha tocados.
 - **Repartição das saídas (AD-065)**: cada saída da conta da entrada pode ser repartida entre potes, com a lista do que saiu da outra conta como ajuda numa transferência; migração `salario.0006_partilha_da_saida`, já aplicada no banco local; backend com 391 testes da Partilha e frontend com 256. A revisão foi aberta na tela com dados reais, sem gerar divisão.
 - **Contas por pote, destino das entradas, Rotas só de categorias em potes e mês atípico (AD-066)**: migração `salario.0007_contas_dos_potes_e_destinos`, já aplicada no banco local; backend com 437 testes da Partilha e frontend com 783 testes, tsc, lint sem erros novos e build. Conferido na tela: "Vai criar 5 Rotas", "Distribuir 19 categorias" como próxima ação, "Guardado em" e o já transferido por pote.
+- **Divisões sem transferências (AD-067) e conta de cada categoria (AD-068)**: migrações `salario.0008_desfaz_divisoes_sem_transacoes` e `salario.0009_conta_da_categoria`, já aplicadas no banco local; backend com 466 testes da Partilha e frontend com 293. Conferido na tela: o seletor "Conta" em cada categoria de Necessidades e uma linha por conta no pote, com quanto cabe nela.
 - **Conferido na tela** com a conta importada do Mobills: R$ 4.437,00, as duas entradas "A dividir", os potes com explicação e a Aplicação com "Vai criar 17 Rotas" e "Dividir" por entrada. Largura de celular conferida só pelo agente, numa página de teste.
 - **Pontos em aberto**:
   - a média de Transporte (R$ 8.289) é puxada pela compra da moto em outubro; não há tratamento de gasto fora do padrão;
   - o 6º pote repete a cor do 1º, porque só existem 5 cores de série.
-- **Deploy**: migrações `salario.0004_entradas_do_mes`, `salario.0005_remove_padroes_salvos` e `salario.0006_partilha_da_saida` e `salario.0007_contas_dos_potes_e_destinos`.
+- **Deploy**: migrações `salario.0004_entradas_do_mes`, `salario.0005_remove_padroes_salvos` e `salario.0006_partilha_da_saida` `salario.0007_contas_dos_potes_e_destinos`, `salario.0008_desfaz_divisoes_sem_transacoes` e `salario.0009_conta_da_categoria`.
 - **Dependência**: as branches saem da `feat/planejamento-das-partes`, ainda não enviada; o PR dela entra primeiro.
 - **Next step**: o usuário faz o push das branches e abre os PRs para a `development`.
 - **Blockers**: nenhum
