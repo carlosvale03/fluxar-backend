@@ -142,7 +142,9 @@ class DivisaoDoSalario(models.Model):
 
 class ItemDaDivisao(models.Model):
     """
-    O que uma parte gerou na divisão: o valor da parte e, quando gerou
+    O que uma parte gerou numa conta na divisão (AD-068: um pote com mais de
+    uma conta tem um item por conta que recebe; o da primeira conta leva as
+    saídas descontadas e o resto do valor do pote): o valor e, quando gerou
     transação, as duas pernas da transferência ou do aporte (SALARIO-32,
     SALARIO-35). Com saídas descontadas (`partilhas`, AD-065), a transação leva
     o valor menos a soma delas, sem ficar abaixo de zero (SALARIO-66).
@@ -228,11 +230,14 @@ class CategoriaNaParte(models.Model):
     PLANO-04). `parte` nula é "Fora dos potes", escolhido pelo usuário ou
     deixado pela exclusão da parte (PLANO-06). Sem linha, a categoria está
     "A distribuir" (PMES-15, AD-061). `gravada_em` marca as categorias
-    criadas depois como novas (PMES-23).
+    criadas depois como novas (PMES-23). `conta` é a conta do pote de onde a
+    categoria é paga, num pote com mais de uma conta; nula é a primeira conta
+    do pote (AD-068).
     """
     gestao = models.ForeignKey(GestaoDoSalario, on_delete=models.CASCADE, related_name='categorias_nas_partes')
     categoria = models.ForeignKey('transactions.Category', on_delete=models.CASCADE, related_name='+')
     parte = models.ForeignKey(ParteDoPlano, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    conta = models.ForeignKey('accounts.Account', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
     gravada_em = models.DateTimeField(auto_now=True)
 
     class Meta:

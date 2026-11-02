@@ -114,7 +114,7 @@ class MapaTests(ApiPlanoDoMesTestCase):
         )
 
         self.assertEqual(resposta.status_code, 200)
-        self.assertEqual(resposta.data, {'category': str(self.mercado.pk), 'part': str(dispensaveis.pk)})
+        self.assertEqual(resposta.data, {'category': str(self.mercado.pk), 'part': str(dispensaveis.pk), 'account': None})
         self.assertEqual(CategoriaNaParte.objects.get(categoria=self.mercado).parte, dispensaveis)
         corpo = self.plano(year=2026, month=11)
         self.assertNotIn('Mercado', self.nomes(self.parte_por_nome(corpo, 'Essenciais')))
@@ -126,7 +126,7 @@ class MapaTests(ApiPlanoDoMesTestCase):
         resposta = self.client.put(URL_MAPA, {'category': str(self.mercado.pk), 'part': None}, format='json')
 
         self.assertEqual(resposta.status_code, 200)
-        self.assertEqual(resposta.data, {'category': str(self.mercado.pk), 'part': None})
+        self.assertEqual(resposta.data, {'category': str(self.mercado.pk), 'part': None, 'account': None})
         corpo = self.plano(year=2026, month=11)
         self.assertEqual(self.nomes(corpo['unassigned']), ['Mercado'])
         self.assertEqual(corpo['unassigned']['forecast_total'], '400.00')

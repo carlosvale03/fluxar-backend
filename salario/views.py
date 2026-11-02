@@ -20,7 +20,7 @@ from reports import regras
 
 from . import divisao, entradas, padroes, planejamento, plano
 from .calculo import dividir
-from .models import DivisaoDoSalario, GastoPlanejado
+from .models import CategoriaNaParte, DivisaoDoSalario, GastoPlanejado
 from .modelos import MODELOS, REGRA_DOS_MODELOS
 from .referencias import referencias
 from .serializers import (
@@ -260,16 +260,24 @@ class CategoryPartsView(APIView):
     """
     `PUT /salary/category-parts/`: grava a parte de uma categoria com
     `{category, part}`, `part` nulo para "Fora dos potes"; a escolha vale
-    para todos os meses (PLANO-04, PMES-20). Devolve a escolha gravada; o
-    plano do mês recalculado vem do `GET /salary/month-plan/`.
+    para todos os meses (PLANO-04, PMES-20). O `account` opcional é a conta
+    da categoria no pote (AD-068): uma das contas dele, ou nulo para a
+    primeira; fora do pote, 400. Sem `account`, mudar de pote zera a conta.
+    Devolve a escolha gravada; o plano do mês recalculado vem do
+    `GET /salary/month-plan/`.
     """
     permission_classes = PERMISSOES_DO_PLANEJAMENTO
 
     def put(self, request):
         dados = validar(CategoryPartSerializer, request)
         parte = dados['part']
-        planejamento.mover(request.user, dados['category'], parte)
-        return Response({'category': str(dados['category'].pk), 'part': str(parte.pk) if parte else None})
+        extra = {'conta': dados['account']} if 'account' in dados else {}
+        planejamento.mover(request.user, dados['category'], parte, **extra)
+        gravada = CategoriaNaParte.objects.get(gestao__user=request.user, categoria=dados['category'])
+        return Response({
+            'category': str(dados['category'].pk), 'part': str(parte.pk) if parte else None,
+            'account': str(gravada.conta_id) if gravada.conta_id else None,
+        })
 
 
 class CategoryPartsAcceptSuggestionsView(APIView):

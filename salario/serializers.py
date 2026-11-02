@@ -24,6 +24,7 @@ from core.valores import CENTAVO, validar_valor_positivo
 from goals.models import Goal
 from transactions.models import Category, Transaction
 
+from .calculo import contas_do_pote
 from .models import CONTA, CONTA_DO_SALARIO, DISPENSAVEL, ESSENCIAL, FIXO, META, PERCENTUAL, ParteDoPlano
 
 DESTINO_INDISPONIVEL = 'Escolha uma conta ativa ou uma meta ativa.'
@@ -41,6 +42,8 @@ SEM_PLANO_DE_DIVISAO = 'Salve um plano de divisão para planejar as partes.'
 # Contas do pote (AD-066)
 CONTA_REPETIDA = 'A conta {conta} aparece duas vezes no pote.'
 CONTAS_SEM_A_PRIMEIRA = 'Escolha a conta que recebe as transferências antes das outras contas do pote.'
+# Conta da categoria no pote (AD-068)
+CONTA_FORA_DO_POTE = 'Escolha uma das contas do pote.'
 # Destino das entradas do mês (AD-066)
 ENTRADA_FORA_DA_ESCOLHA = 'O destino é de uma entrada que não está entre as escolhidas.'
 
@@ -250,6 +253,20 @@ class CategoryPartSerializer(serializers.Serializer):
         queryset=ParteDoPlano.objects.all(), owner_field='gestao__user', not_found_message=PARTE_NAO_ENCONTRADA,
         allow_null=True,
     )
+    # A conta da categoria no pote (AD-068): opcional; nula é a primeira conta
+    account = OwnedPrimaryKeyRelatedField(
+        queryset=Account.objects.all(), owner_field='user', not_found_message=CONTA_NAO_ENCONTRADA,
+        allow_null=True, required=False,
+    )
+
+    def validate(self, attrs):
+        conta = attrs.get('account')
+        if conta is not None:
+            parte = attrs.get('part')
+            contas = contas_do_pote(parte) if parte is not None else []
+            if str(conta.pk) not in contas:
+                raise serializers.ValidationError({'account': [CONTA_FORA_DO_POTE]})
+        return attrs
 
 
 class MonthSerializer(serializers.Serializer):

@@ -8,6 +8,10 @@ PLANO-06, AD-059): o mapa de categorias nas partes aponta para elas.
 Cada pote tem a primeira conta, a do destino em conta, que recebe as
 transferências, e as contas a mais (`ContaDoPote`), que também guardam o
 dinheiro dele; uma conta pertence a um pote só (AD-066).
+
+Uma categoria de um pote com mais de uma conta pode ter a conta dela
+(`CategoriaNaParte.conta`, AD-068); tirar a conta do pote devolve a
+categoria para a primeira conta.
 """
 import logging
 
@@ -145,6 +149,7 @@ def salvar_plano(usuario, partes, categorias=None):
         for parte, dados in zip(_na_ordem(mantidas, novas), partes)
         for conta in dados.get('extra_accounts') or []
     ])
+    devolver_a_primeira_conta(gestao)
     gestao.plano_salvo = True
     campos = ['plano_salvo', 'atualizada_em']
     if categorias is not None:
@@ -155,6 +160,37 @@ def salvar_plano(usuario, partes, categorias=None):
     # Só ids e quantidades (SALARIO-18, AD-019)
     logger.info('Plano do salário salvo usuario=%s partes=%s', usuario.pk, len(partes))
     return gestao
+
+
+def devolver_a_primeira_conta(gestao):
+    """
+    Limpa a conta das categorias cuja conta não é mais uma conta a mais do
+    pote delas: a categoria volta para a primeira conta (AD-068).
+    """
+    extras = set(ContaDoPote.objects.filter(gestao=gestao).values_list('parte_id', 'conta_id'))
+    soltas = [
+        pk for pk, parte_id, conta_id in CategoriaNaParte.objects.filter(gestao=gestao, conta__isnull=False)
+        .values_list('pk', 'parte_id', 'conta_id')
+        if (parte_id, conta_id) not in extras
+    ]
+    if soltas:
+        CategoriaNaParte.objects.filter(pk__in=soltas).update(conta=None)
+
+
+def conta_da_categoria(parte, conta_escolhida_id):
+    """
+    `{id, name}` da conta efetiva de uma categoria no pote (AD-068): a
+    escolhida, se ainda for uma conta a mais do pote, ou a primeira; o pote
+    sem contas dá `None`.
+    """
+    contas = contas_em_json(parte)
+    if not contas:
+        return None
+    escolhida = None
+    if conta_escolhida_id is not None:
+        escolhida = next((c for c in contas if not c['primary'] and c['id'] == str(conta_escolhida_id)), None)
+    conta = escolhida or contas[0]
+    return {'id': conta['id'], 'name': conta['name']}
 
 
 def _na_ordem(mantidas, novas):

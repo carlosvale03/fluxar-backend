@@ -36,6 +36,14 @@ Plano do mês (PLANO-14, PLANO-18, PLANO-19, PLANO-22, PLANO-23, AD-058):
   "Tudo para" a parte (AD-066). `transferred` é o que as divisões ativas
   das entradas do mês já transferiram para ela, e `already_spent`, o que
   elas descontaram dela pelas saídas desde a entrada (AD-065).
+- Conta de cada categoria (AD-068): num pote com mais de uma conta, cada
+  categoria tem a conta dela (`account`: a escolhida ou a primeira).
+  `accounts_split` diz, por conta, o que cabe nela no mês (`amount`: nas
+  contas a mais, a soma do previsto das categorias dela; na primeira, o
+  valor do pote menos essas somas, sem ficar abaixo de zero) e o que já
+  chegou nela (`received`: as transferências das divisões ativas das
+  entradas do mês para ela, mais as entradas do mês com destino no pote que
+  caíram nela).
 - No rascunho, o previsto de cada categoria é o ajuste do mês, quando
   existe; senão, o maior valor entre a média do mês (`padroes.medias`,
   PMES-35) e a soma dos certos, mais os gastos planejados (PMES-36, AD-063).
@@ -148,6 +156,63 @@ def sugestao_inicial(categoria, classe, partes):
     return None
 
 
+def contas_escolhidas(gestao):
+    """`{id da categoria: id da conta escolhida, como texto}` das categorias com conta gravada (AD-068)."""
+    if gestao is None:
+        return {}
+    return {
+        categoria: str(conta)
+        for categoria, conta in CategoriaNaParte.objects.filter(gestao=gestao, conta__isnull=False)
+        .values_list('categoria_id', 'conta_id')
+    }
+
+
+def previsto_nas_contas(linhas, escolhidas, partes):
+    """
+    `{(id do pote, id da conta a mais como texto): soma do previsto das
+    categorias do pote com essa conta}` (AD-068).
+    """
+    extras = {(parte.pk, str(extra.conta_id)) for parte in partes for extra in parte.contas_extras.all()}
+    somas = {}
+    for linha in linhas:
+        chave = (linha['parte'], escolhidas.get(linha['categoria'].pk))
+        if chave in extras:
+            somas[chave] = somas.get(chave, ZERO) + linha['previsto']
+    return somas
+
+
+def recebido_nas_contas(lista, destinos, recebidos_das_divisoes):
+    """
+    `{(id do pote, id da conta como texto): já chegou}` no mês (AD-068): as
+    transferências das divisões ativas das entradas para a conta, mais as
+    entradas com destino no pote que caíram nela.
+    """
+    recebidos = dict(recebidos_das_divisoes)
+    for transacao in lista:
+        destino = destinos.get(transacao.pk)
+        if destino is not None and transacao.account_id is not None:
+            chave = (destino.pk, str(transacao.account_id))
+            recebidos[chave] = recebidos.get(chave, ZERO) + transacao.amount
+    return recebidos
+
+
+def contas_do_pote_em_json(parte, valor, previstos, recebidos):
+    """`[{id, name, primary, amount, received}]` do pote, na ordem das contas (AD-068)."""
+    contas = plano.contas_em_json(parte)
+    if not contas:
+        return []
+    extras = sum((previstos.get((parte.pk, c['id']), ZERO) for c in contas if not c['primary']), ZERO)
+    resultado = []
+    for conta in contas:
+        if conta['primary']:
+            cabe = max(ZERO, (valor if valor is not None else ZERO) - extras)
+        else:
+            cabe = previstos.get((parte.pk, conta['id']), ZERO)
+        recebido = recebidos.get((parte.pk, conta['id']), ZERO)
+        resultado.append({**conta, 'amount': dinheiro(cabe), 'received': dinheiro(recebido)})
+    return resultado
+
+
 def _gravadas(gestao):
     if gestao is None:
         return {}
@@ -197,10 +262,27 @@ def aceitar_sugestoes(usuario):
     return len(sugestoes)
 
 
-def mover(usuario, categoria, parte):
-    """Grava a parte da categoria para todos os meses; `parte` nula é "Fora dos potes" (PLANO-04, PMES-20)."""
+SEM_CONTA = object()
+
+
+def mover(usuario, categoria, parte, conta=SEM_CONTA):
+    """
+    Grava a parte da categoria para todos os meses; `parte` nula é "Fora dos
+    potes" (PLANO-04, PMES-20). Com `conta`, grava também a conta da
+    categoria no pote, já conferida como uma das contas dele; a primeira
+    conta fica gravada como nula (AD-068). Sem `conta`, mudar de pote zera a
+    conta, e ficar no mesmo pote a mantém.
+    """
     gestao, _ = GestaoDoSalario.objects.get_or_create(user=usuario)
-    CategoriaNaParte.objects.update_or_create(gestao=gestao, categoria=categoria, defaults={'parte': parte})
+    atual = CategoriaNaParte.objects.filter(gestao=gestao, categoria=categoria).first()
+    if conta is SEM_CONTA:
+        mesma = atual is not None and parte is not None and atual.parte_id == parte.pk
+        conta_id = atual.conta_id if mesma else None
+    else:
+        conta_id = conta.pk if conta is not None and parte is not None and conta.pk != parte.conta_id else None
+    CategoriaNaParte.objects.update_or_create(
+        gestao=gestao, categoria=categoria, defaults={'parte': parte, 'conta_id': conta_id},
+    )
     # Só ids (AD-019)
     logger.info('Categoria movida de parte usuario=%s categoria=%s', usuario.pk, categoria.pk)
 
@@ -261,7 +343,7 @@ def _certo_em_json(certo):
     return {**certo, 'amount': dinheiro(certo['amount'])}
 
 
-def _categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano):
+def categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano):
     """As categorias principais ativas com a média, os certos, o ajuste, os planejados e o previsto."""
     medias = padroes.medias(usuario, ano, mes)
     certos_do_mes = certos(usuario, ano, mes)
@@ -350,6 +432,8 @@ def _categoria_em_json(linha):
         'category_icon': linha['categoria'].icon,
         'category_color': linha['categoria'].color,
         'part': str(linha['parte']) if linha['parte'] not in (None, FORA) else None,
+        # A conta efetiva da categoria no pote: a escolhida ou a primeira (AD-068)
+        'account': linha.get('conta'),
         # A média do mês e os meses que a formam (PMES-35)
         'average': dinheiro(linha['media']['average']),
         'average_months': [{**m, 'spent': dinheiro(m['spent'])} for m in linha['media']['months']],
@@ -391,8 +475,16 @@ def montar(usuario, ano, mes):
     destinos = entradas.destinos_do_total(usuario, ano, mes, origem, do_total, partes)
     a_dividir = total_a_dividir(total, origem, do_total, destinos)
     valores = valores_dos_potes(partes, a_dividir, do_total, destinos)
-    transferidos, ja_gastos = dividido_aos_potes(do_total)
-    linhas = _categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa(usuario, gestao, partes))
+    transferidos, ja_gastos, transferidos_nas_contas = dividido_aos_potes(do_total)
+    linhas = categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa(usuario, gestao, partes))
+    # A conta de cada categoria e o que cabe e já chegou em cada conta do pote (AD-068)
+    escolhidas = contas_escolhidas(gestao)
+    previstos_nas_contas = previsto_nas_contas(linhas, escolhidas, partes)
+    recebidos = recebido_nas_contas(do_total, destinos, transferidos_nas_contas)
+    potes_por_id = {parte.pk: parte for parte in partes}
+    for linha in linhas:
+        pote = potes_por_id.get(linha['parte'])
+        linha['conta'] = plano.conta_da_categoria(pote, escolhidas.get(linha['categoria'].pk)) if pote else None
     sugestoes = sugestoes_de_parte(usuario, gestao, partes)
     nomes_das_partes = {parte.pk: parte.nome for parte in partes}
     primeira_gravacao = CategoriaNaParte.objects.filter(gestao=gestao).aggregate(primeira=Min('gravada_em'))['primeira']
@@ -418,6 +510,7 @@ def montar(usuario, ano, mes):
             # As contas do pote e o que as divisões das entradas do mês já
             # transferiram para ele ou descontaram dele pelas saídas (AD-065, AD-066)
             'accounts': plano.contas_em_json(parte),
+            'accounts_split': contas_do_pote_em_json(parte, valor, previstos_nas_contas, recebidos),
             'transferred': dinheiro(transferidos.get(parte.pk, ZERO)),
             'already_spent': dinheiro(ja_gastos.get(parte.pk, ZERO)),
             **_realizado_em_json(soma_do_realizado(das_categorias), previsto),
@@ -501,31 +594,37 @@ def valores_dos_potes(partes, a_dividir, lista, destinos):
 
 def dividido_aos_potes(lista):
     """
-    `({id do pote: transferido}, {id do pote: já gasto})` das divisões ativas
-    das entradas: o transferido soma os itens que geraram transação, pelo
-    valor menos as saídas descontadas neles; o já gasto soma as saídas
-    descontadas de cada pote, com ou sem transferência (AD-065, AD-066).
+    `({id do pote: transferido}, {id do pote: já gasto}, {(id do pote, id
+    da conta como texto): transferido})` das divisões ativas das entradas: o
+    transferido soma os itens que geraram transação, pelo valor menos as
+    saídas descontadas neles, por pote e por conta (um pote pode ter um item
+    por conta, AD-068); o já gasto soma as saídas descontadas de cada pote,
+    com ou sem transferência (AD-065, AD-066).
     """
     itens = list(
         ItemDaDivisao.objects.filter(
             divisao__recebimento_ref__in=[t.pk for t in lista], divisao__desfeita_em__isnull=True,
             parte__isnull=False,
-        ).values_list('pk', 'parte_id', 'valor', 'transfer_id', 'transacao_saida_id')
+        ).values_list('pk', 'parte_id', 'valor', 'transfer_id', 'transacao_saida_id', 'conta_id')
     )
     if not itens:
-        return {}, {}
+        return {}, {}, {}
     gastos = dict(
         PartilhaDaSaida.objects.filter(item_id__in=[item[0] for item in itens])
         .values('item_id').order_by().annotate(soma=Sum('valor')).values_list('item_id', 'soma')
     )
-    transferidos, ja_gastos = {}, {}
-    for pk, parte, valor, transfer_id, saida_id in itens:
+    transferidos, ja_gastos, nas_contas = {}, {}, {}
+    for pk, parte, valor, transfer_id, saida_id, conta_id in itens:
         gasto = gastos.get(pk, ZERO)
         ja_gastos[parte] = ja_gastos.get(parte, ZERO) + gasto
         # A transferência apagada fora da Partilha não conta (AD-067)
         if transfer_id is not None and saida_id is not None:
-            transferidos[parte] = transferidos.get(parte, ZERO) + max(ZERO, valor - gasto)
-    return transferidos, ja_gastos
+            transferido = max(ZERO, valor - gasto)
+            transferidos[parte] = transferidos.get(parte, ZERO) + transferido
+            if conta_id is not None:
+                chave = (parte, str(conta_id))
+                nas_contas[chave] = nas_contas.get(chave, ZERO) + transferido
+    return transferidos, ja_gastos, nas_contas
 
 
 def primeira_vez(gestao):
@@ -568,7 +667,7 @@ def aplicar(usuario, ano, mes):
     plano_do_mes = PlanoDoMes.objects.select_for_update().get(gestao=gestao, ano=ano, mes=mes)
     aplicado = plano_do_mes.aplicado_em is not None
     partes = plano.partes_do_plano(usuario, gestao)
-    linhas = _categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa(usuario, gestao, partes))
+    linhas = categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa(usuario, gestao, partes))
     gravadas = excluidas = 0
     # Só as categorias em potes viram Rota (AD-066)
     for linha in filter(em_pote, linhas):
