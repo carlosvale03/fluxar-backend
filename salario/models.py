@@ -3,7 +3,8 @@ Gestão do salário (AD-026, AD-053).
 
 - `GestaoDoSalario`: uma por usuário, com as categorias de salário e o plano.
 - `ParteDoPlano`: cada parte do plano, na ordem de prioridade, com a regra e
-  o destino.
+  o destino; a conta do destino é a primeira conta do pote.
+- `ContaDoPote`: as outras contas que guardam o dinheiro de um pote (AD-066).
 - `DivisaoDoSalario`: uma por recebimento dividido, com a chave da tentativa
   (AD-007) e a marca de desfeita.
 - `ItemDaDivisao`: o que cada parte gerou na divisão.
@@ -16,7 +17,7 @@ Gestão do salário (AD-026, AD-053).
   ajuste do previsto no rascunho e os gastos só daquele mês (PLANO-14 a
   PLANO-37, AD-058).
 - `EntradaDoMes`: cada receita escolhida para formar o total de um mês
-  (PMES-03, PMES-04, AD-060).
+  (PMES-03, PMES-04, AD-060), com o destino dela (AD-066).
 
 As transações geradas levam o id da divisão em
 `Transaction.divisao_do_salario`, um UUID sem FK, para não criar dependência
@@ -81,6 +82,27 @@ class ParteDoPlano(models.Model):
         return f'Parte {self.pk}'
 
 
+class ContaDoPote(models.Model):
+    """
+    Uma conta a mais de um pote, além da primeira (`ParteDoPlano.conta`), que
+    recebe as transferências (AD-066). Uma conta pertence a um pote só: a
+    restrição única cobre as contas a mais, e o salvar do plano confere
+    também as primeiras contas.
+    """
+    gestao = models.ForeignKey(GestaoDoSalario, on_delete=models.CASCADE, related_name='contas_dos_potes')
+    parte = models.ForeignKey(ParteDoPlano, on_delete=models.CASCADE, related_name='contas_extras')
+    conta = models.ForeignKey('accounts.Account', on_delete=models.CASCADE, related_name='+')
+
+    class Meta:
+        ordering = ['pk']
+        constraints = [
+            models.UniqueConstraint(fields=['gestao', 'conta'], name='conta_em_um_pote_so'),
+        ]
+
+    def __str__(self):
+        return f'Conta do pote {self.pk}'
+
+
 class DivisaoDoSalario(models.Model):
     """
     Uma divisão de um recebimento (AD-053). `recebimento_ref` guarda o id do
@@ -127,6 +149,8 @@ class ItemDaDivisao(models.Model):
     """
     divisao = models.ForeignKey(DivisaoDoSalario, on_delete=models.CASCADE, related_name='itens')
     ordem = models.PositiveIntegerField()
+    # O pote do item, para somar o que já chegou às contas dele (AD-066); nulo nas divisões antigas
+    parte = models.ForeignKey(ParteDoPlano, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
     nome_da_parte = models.CharField(max_length=60)
     # Vazio só na parte sem destino que ficou com valor zero
     tipo_de_destino = models.CharField(max_length=20, choices=DESTINOS, blank=True, default='')
@@ -281,9 +305,12 @@ class EntradaDoMes(models.Model):
     Uma receita escolhida para formar o total do mês (PMES-03). O `OneToOne`
     deixa cada receita em um mês só (PMES-04), e a exclusão da receita a tira
     da escolha (PMES-09). O valor é sempre o atual da transação (PMES-10).
+    `parte` é o destino (AD-066): nulo é "Dividir entre os potes"; um pote é
+    "Tudo para" ele.
     """
     plano = models.ForeignKey(PlanoDoMes, on_delete=models.CASCADE, related_name='entradas')
     transacao = models.OneToOneField('transactions.Transaction', on_delete=models.CASCADE, related_name='entrada_do_mes')
+    parte = models.ForeignKey(ParteDoPlano, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
 
     def __str__(self):
         return f'Entrada do mês {self.pk}'
