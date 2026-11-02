@@ -538,6 +538,14 @@
 - **Date**: 2026-11-02
 - **Status**: active
 
+### AD-068
+- **Decision**: Num pote com mais de uma conta, cada categoria tem a conta dela (`CategoriaNaParte.conta`, nula = a primeira conta do pote), lembrada para os meses seguintes. O que cabe em cada conta no mês é a soma do previsto das categorias dela; a primeira conta recebe o resto do valor do pote. Na divisão de uma entrada, a parte do pote completa primeiro as contas a mais (descontado o que já chegou nelas no mês) e o resto vai para a primeira conta; a divisão passa a ter um item por pote e conta.
+- **Reason**: decisão do usuário: o dinheiro de cada categoria precisa estar na conta de onde ela é paga (o supermercado sai do vale alimentação).
+- **Trade-off**: a divisão ganha um item por conta, e trocar a conta de uma categoria depois de dividir só vale para as próximas divisões.
+- **Scope**: página Partilha.
+- **Date**: 2026-11-02
+- **Status**: active
+
 ## Handoff
 
 - **Feature**: Partilha em fluxo único (AD-064), por cima do `plano-do-mes-intuitivo`. O documento da página é `.specs/features/partilha/fluxo.md`; as specs antigas da Partilha saíram.

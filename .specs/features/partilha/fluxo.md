@@ -38,6 +38,7 @@ A página é um caminho só, de cima para baixo, para um mês: **Plano → Entra
 ### 3. Potes
 
 - Cada pote mostra o valor dele no mês, as contas dele, o previsto das categorias, o que já saiu no mês, o livre e quanto do dinheiro dele já chegou às contas dele: "R$ X já transferidos de R$ Y". O valor é o das regras sobre as entradas "Dividir", com os fixos primeiro e os percentuais sobre o resto (AD-056), mais as entradas "Tudo para" ele.
+- **Conta de cada categoria (AD-068).** Num pote com mais de uma conta, cada categoria mostra para qual conta vai o dinheiro dela; o padrão é a primeira conta. A escolha vale para todos os meses e pode ser trocada a qualquer momento. O pote mostra quanto cabe em cada conta: cada conta a mais recebe a soma do previsto das categorias dela, e a primeira recebe o resto do valor do pote, inclusive o livre (por exemplo, Necessidades com R$ 2.440,35: Conta do vale alimentação R$ 500,00 para Supermercado e Banco Inter R$ 1.940,35).
 - **Pote de guardar.** É o pote que não tem categorias de gasto, como Liberdade financeira e Poupança. A linha dele diz para onde o dinheiro vai ("Guardado em Mercado Pago"), sem tratar a falta de categorias como pendência.
 - As categorias ficam dentro dos potes. Categoria sem escolha fica em "A distribuir" e não conta em nenhum pote; "Aceitar sugestões" resolve as que têm sugestão em um clique. "Fora dos potes" é escolha do usuário (AD-061). A escolha vale para todos os meses.
 - O previsto de cada categoria é recalculado a cada mês: a média dos 3 meses completos anteriores ou os gastos certos do mês, o que for maior, mais os gastos planejados. Editar o previsto vale só para aquele mês, e "Usar R$ X de {mês}" traz o limite da Rota do mês anterior (AD-063).
@@ -51,7 +52,8 @@ Duas ações, nesta ordem, cada uma com o estado dela:
 
 1. **Limites nas Rotas:** o previsto de cada categoria que está num pote vira a Rota dela no mês, com a prévia "Vai criar N Rotas e atualizar M". Categoria em "A distribuir" ou "Fora dos potes" não vira Rota: é só sugestão. Depois de aplicar, a Rota é o previsto (AD-058).
 2. **Dinheiro nos potes:** cada entrada "A dividir" tem "Dividir", que abre a revisão.
-   - **Entrada "Dividir":** a revisão transfere para a primeira conta de cada pote o valor dele, descontando o que já saiu da entrada desde que ela caiu (AD-057, AD-065). Nada é transferido para o pote cuja conta é a própria conta da entrada.
+   - **Entrada "Dividir":** a revisão transfere para as contas de cada pote o valor dele, descontando o que já saiu da entrada desde que ela caiu (AD-057, AD-065). Nada é transferido para a conta que é a própria conta da entrada.
+   - **Para qual conta do pote (AD-068):** a parte do pote vai primeiro às contas a mais, até completar o que cabe em cada uma no mês (o previsto das categorias dela, menos o que já chegou nela no mês, por divisões anteriores ou por entradas que caíram nela com destino nesse pote); o resto vai para a primeira conta. Por exemplo, com o vale (R$ 437,00) já na Conta do vale alimentação, a divisão da Bolsa leva R$ 63,00 para ela e o resto de Necessidades para o Banco Inter.
    - **Entrada "Tudo para" um pote, numa conta de outro dono:** a revisão transfere o valor inteiro, menos o que já saiu, para a primeira conta do pote.
    - **Entrada já numa conta do pote:** não tem nada a dividir e aparece como "Já está em {pote}".
    - As divisões feitas ficam listadas, com "Desfazer" enquanto valer o prazo.
