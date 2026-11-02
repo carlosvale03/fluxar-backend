@@ -530,6 +530,14 @@
 - **Date**: 2026-11-02
 - **Status**: active
 
+### AD-067
+- **Decision**: Uma divisão do salário ativa cujas transações geradas foram todas apagadas fora da Partilha é desfeita sozinha, depois do commit da exclusão: grava `desfeita_em` e libera as saídas descontadas, e a entrada volta a "A dividir". Com só parte delas apagada, a divisão continua, e o "já transferido" do pote conta só as transferências que existem. A migração `salario.0008` aplica a regra às divisões que já estavam assim.
+- **Reason**: o usuário apagou as transferências pelo Diário de Bordo, e a Partilha continuava mostrando a entrada como dividida e o dinheiro como transferido, sem conseguir desfazer.
+- **Trade-off**: uma exclusão de transação gerada dispara uma consulta a mais depois do commit.
+- **Scope**: página Partilha (divisão da entrada).
+- **Date**: 2026-11-02
+- **Status**: active
+
 ## Handoff
 
 - **Feature**: Partilha em fluxo único (AD-064), por cima do `plano-do-mes-intuitivo`. O documento da página é `.specs/features/partilha/fluxo.md`; as specs antigas da Partilha saíram.

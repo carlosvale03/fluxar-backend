@@ -55,6 +55,7 @@ Duas ações, nesta ordem, cada uma com o estado dela:
    - **Entrada "Tudo para" um pote, numa conta de outro dono:** a revisão transfere o valor inteiro, menos o que já saiu, para a primeira conta do pote.
    - **Entrada já numa conta do pote:** não tem nada a dividir e aparece como "Já está em {pote}".
    - As divisões feitas ficam listadas, com "Desfazer" enquanto valer o prazo.
+   - Se as transferências de uma divisão forem apagadas fora da Partilha, ela se desfaz sozinha e a entrada volta a "A dividir"; com só parte delas apagada, o pote conta só as que existem (AD-067).
 
 **A próxima ação** é o único botão dourado, na barra fixa, e segue a ordem das etapas: confirmar as entradas, depois distribuir as categorias ("Distribuir 19 categorias" leva à faixa "A distribuir"), aplicar nas Rotas e dividir cada entrada.
 

@@ -7,10 +7,12 @@ salário e Guardar (15%) vai para a meta Viagem. A Bolsa IC (R$ 4.000) caiu
 na Corrente e o Vale (R$ 437) na conta do vale, em 30/10, e pagam novembro.
 """
 from datetime import date
+from decimal import Decimal
 
 from accounts.models import Account
 from salario import entradas, planejamento
 from salario.models import EntradaDoMes, GestaoDoSalario, ParteDoPlano, PlanoDoMes
+from transactions.models import Transaction
 
 from .base import URL_DIVISOES, SalarioTestCase, despesa, hoje_em, parte, receita
 
@@ -277,6 +279,19 @@ class ValorDosPotesTests(DestinoTestCase):
 
         necessidades = next(p for p in self.montar()['parts'] if p['name'] == 'Necessidades')
         self.assertEqual((necessidades['transferred'], necessidades['already_spent']), ('1666.00', '534.00'))
+
+    def test_transferencia_apagada_fora_da_partilha_nao_conta_como_transferida(self):
+        # AD-067: o pote só conta as transferências que ainda existem
+        self.confirmar(self.bolsa, self.vale)
+        resposta = self.client.post(URL_DIVISOES, {'receipt': str(self.bolsa.pk)}, format='json')
+        self.assertEqual(resposta.status_code, 201, resposta.data)
+        Transaction.objects.filter(
+            divisao_do_salario=resposta.data['id'], type='TRANSFER_OUT', amount=Decimal('2200.00'),
+        ).first().delete()
+
+        transferidos = {p['name']: p['transferred'] for p in self.montar()['parts']}
+
+        self.assertEqual((transferidos['Necessidades'], transferidos['Guardar']), ('0.00', '600.00'))
 
     def test_estado_ja_no_pote_so_quando_a_conta_e_do_pote_de_destino(self):
         self.confirmar(self.bolsa, self.vale, destinations={

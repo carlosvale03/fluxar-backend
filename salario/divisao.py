@@ -594,6 +594,31 @@ def desfazer(usuario, divisao_id):
     return divisao
 
 
+@transaction.atomic
+def desfazer_se_sem_transacoes(divisao_id):
+    """
+    Desfaz a divisão ativa cujas transações geradas foram todas apagadas fora
+    da Partilha (AD-067): grava `desfeita_em` e libera as saídas descontadas,
+    como o desfazer, para a entrada voltar a "A dividir" e o pote não contar
+    dinheiro que não foi transferido. A divisão que nunca gerou transação
+    (SALARIO-73) não muda. Devolve se desfez.
+    """
+    divisao = DivisaoDoSalario.objects.select_for_update().filter(pk=divisao_id, desfeita_em__isnull=True).first()
+    if divisao is None or not divisao.itens.filter(transfer_id__isnull=False).exists():
+        return False
+    if Transaction.objects.filter(divisao_do_salario=divisao.pk).exists():
+        return False
+    divisao.desfeita_em = timezone.now()
+    divisao.save(update_fields=['desfeita_em'])
+    liberadas = divisao.saidas.filter(ativa=True).update(ativa=False)
+    # Só ids e quantidades (AD-019)
+    logger.info(
+        'Divisão do salário desfeita por falta de transações divisao=%s usuario=%s saidas=%s',
+        divisao.pk, divisao.user_id, liberadas,
+    )
+    return True
+
+
 def saida_mudou(registro, conta_de_origem_id):
     """
     Se a saída descontada não é mais a que entrou na divisão (SALARIO-77):

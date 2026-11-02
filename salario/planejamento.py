@@ -510,7 +510,7 @@ def dividido_aos_potes(lista):
         ItemDaDivisao.objects.filter(
             divisao__recebimento_ref__in=[t.pk for t in lista], divisao__desfeita_em__isnull=True,
             parte__isnull=False,
-        ).values_list('pk', 'parte_id', 'valor', 'transfer_id')
+        ).values_list('pk', 'parte_id', 'valor', 'transfer_id', 'transacao_saida_id')
     )
     if not itens:
         return {}, {}
@@ -519,10 +519,11 @@ def dividido_aos_potes(lista):
         .values('item_id').order_by().annotate(soma=Sum('valor')).values_list('item_id', 'soma')
     )
     transferidos, ja_gastos = {}, {}
-    for pk, parte, valor, transfer_id in itens:
+    for pk, parte, valor, transfer_id, saida_id in itens:
         gasto = gastos.get(pk, ZERO)
         ja_gastos[parte] = ja_gastos.get(parte, ZERO) + gasto
-        if transfer_id is not None:
+        # A transferência apagada fora da Partilha não conta (AD-067)
+        if transfer_id is not None and saida_id is not None:
             transferidos[parte] = transferidos.get(parte, ZERO) + max(ZERO, valor - gasto)
     return transferidos, ja_gastos
 
