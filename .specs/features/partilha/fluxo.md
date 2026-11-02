@@ -39,17 +39,12 @@ Duas ações, nesta ordem, cada uma com o estado dela:
 
 ### O que já saiu da entrada (AD-065)
 
-A revisão segue o dinheiro da entrada, sem inventar dinheiro que não existe e sem ignorar o que existe:
+A revisão conta só o que saiu da conta onde a entrada caiu, da data dela até hoje ou até o próximo salário nessa conta: despesas, compras no cartão pagas pela conta (pela data do pagamento), transferências e aportes. O dinheiro que já estava em outras contas nunca entra, e o total sempre fecha: o que já saiu mais o que será transferido é o valor da entrada.
 
-- **Saídas diretas.** As saídas da conta onde a entrada caiu, da data dela até hoje ou até o próximo salário nessa conta: despesas, compras no cartão pagas pela conta (pela data do pagamento) e transferências para metas. Cada uma é descontada de um pote.
-- **Transferência para outra conta sua vira um lote.** O valor transferido passa a ser acompanhado na conta de destino, a partir da data da transferência. O dinheiro que já estava lá antes não entra.
-- **Gastos na outra conta consomem o lote.** As saídas da conta de destino depois da transferência saem primeiro do lote, em ordem de data, até ele acabar. Cada gasto conta só pela parte que o lote cobriu: com R$ 350 já na conta e R$ 8 transferidos, um pagamento de R$ 357,95 conta R$ 8 da entrada. Um gasto já coberto por outro lote conta só pelo que sobrou dele.
-- **A sobra do lote** (transferido menos o que foi gasto) é dinheiro da entrada que ainda está na outra conta. Ela é sugerida para o pote cuja conta de destino é aquela; sem pote nessa conta, o usuário escolhe.
-- **Um nível só.** Uma transferência que sai da conta de destino dentro do lote conta como gasto do lote, para o usuário escolher o pote, sem ser seguida de novo.
-- **Sugestão de pote** de cada gasto, direto ou do lote: o pote da categoria pelo mapa de categorias (AD-061); sem mapa, pela classe da despesa.
-- Cada pote recebe na transferência o valor dele menos tudo o que já saiu dele, direto ou pelos lotes. A soma continua o valor da entrada.
-
-O botão dourado da página é sempre a próxima ação pendente desta etapa. Uma barra fixa no rodapé mostra o previsto, o livre e essa ação.
+- **Cada saída pode ser repartida entre potes.** Por padrão ela vai inteira para um pote. Com "Repartir", o usuário divide em valores por pote (por exemplo, uma transferência de R$ 1.000: R$ 400 em Necessidades, R$ 200 em Diversão e R$ 400 em Liberdade financeira). A soma das partes não passa do valor da saída; o que não for repartido não é descontado.
+- **Sugestão:** a transferência vai para o pote cuja conta de destino é a conta que recebeu; a meta, para o pote da meta; a despesa e a compra no cartão, para o pote da categoria pelo mapa de categorias (AD-061) ou, sem mapa, pela classe.
+- **Ajuda para repartir, sem cálculo automático:** numa transferência para outra conta do usuário, a revisão mostra o que saiu dessa conta desde a transferência ("Na Nubank, depois de 03/11: Pagamento de fatura R$ 357,95"). O sistema não decide quanto daquilo veio da entrada: quem decide é o usuário.
+- Cada pote recebe na transferência o valor dele menos o que já saiu dele.
 
 ## O que saiu da página
 

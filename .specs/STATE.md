@@ -515,9 +515,9 @@
 - **Status**: active
 
 ### AD-065
-- **Decision**: Na divisão de uma entrada, a transferência da conta da entrada para outra conta do usuário (sem ser aporte em meta) vira um lote, acompanhado na conta de destino a partir da data dela. As saídas efetivadas da conta de destino depois da transferência, até o fim da janela da entrada, consomem o lote em ordem de data, cada uma limitada ao que resta do lote e ao que resta dela (descontado o que outros lotes ativos já cobriram). A sobra do lote é uma saída a mais, sugerida ao pote cuja conta de destino é aquela. Um nível só. `SaidaDescontada` ganha `lote_ref` (o id da transferência) e o valor da parte coberta; a unicidade passa a ser por saída e lote. A sugestão de pote usa o mapa de categorias (AD-061) antes da classe.
-- **Reason**: decisão do usuário: quem transfere parte do salário para outra conta e gasta lá já usou esse dinheiro; o dinheiro que já estava na outra conta não pode ser contado como salário.
-- **Trade-off**: a regra "o lote é gasto primeiro" é uma convenção; quem gasta o dinheiro antigo da outra conta depois da transferência vê esse gasto contado no lote e pode marcar "Não descontar".
+- **Decision**: Na divisão de uma entrada, cada saída da conta da entrada pode ser repartida entre vários potes, em valores cuja soma não passa do valor dela; o que não é repartido não é descontado. A saída continua descontada em no máximo uma divisão ativa. Numa transferência para outra conta do usuário, a revisão mostra, só como ajuda, as saídas dessa conta desde a transferência. A sugestão de pote usa o destino da transferência, a meta ou o mapa de categorias (AD-061) antes da classe.
+- **Reason**: decisão do usuário, entre seguir o dinheiro na outra conta (rastreio por lote) e repartir a saída: repartir não depende de adivinhar se um gasto na outra conta usou o dinheiro novo ou o antigo, e o total já fecha porque só a conta da entrada é lida.
+- **Trade-off**: quem transfere parte do salário e gasta em várias categorias na outra conta reparte a transferência à mão, com a lista de ajuda ao lado.
 - **Scope**: página Partilha (divisão da entrada).
 - **Date**: 2026-11-02
 - **Status**: active
