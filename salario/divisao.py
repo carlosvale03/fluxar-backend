@@ -25,7 +25,19 @@ depois da geração (SALARIO-77).
 A geração confere que a divisão é a revisada: o total enviado pela revisão
 e as partes apontadas pelos ajustes e pelas saídas precisam bater com o
 plano de agora (SALARIO-74).
+
+O destino da entrada do mês decide as partes (AD-066):
+
+- "Dividir" (sem destino, ou receita que não é entrada de um mês): todas as
+  partes do plano; a parte do pote que tem a conta da entrada não gera
+  transferência, porque o dinheiro já está nele.
+- "Tudo para" um pote, numa conta que não é dele: um item só, desse pote,
+  com o valor inteiro da entrada, menos as saídas descontadas, transferido
+  para a primeira conta do pote (ou aportado na meta dele).
+- "Tudo para" um pote, numa conta dele: nada a dividir; a revisão e a
+  geração recebem 400 no campo `receipt`.
 """
+import copy
 import logging
 from datetime import datetime, time, timedelta
 
@@ -49,8 +61,8 @@ from transactions.models import Transaction
 from transactions.services import TransactionService
 
 from . import plano, saidas
-from .calculo import ZERO, AjustesAcimaDoRecebido, dividir
-from .models import CONTA, META, DivisaoDoSalario, EntradaDoMes, ItemDaDivisao, PartilhaDaSaida, SaidaDescontada
+from .calculo import ZERO, AjustesAcimaDoRecebido, contas_do_pote, dividir
+from .models import CONTA, FIXO, META, DivisaoDoSalario, EntradaDoMes, ItemDaDivisao, PartilhaDaSaida, SaidaDescontada
 from .serializers import conta_disponivel, meta_disponivel
 
 logger = logging.getLogger(__name__)
@@ -65,6 +77,7 @@ CHAVE_COM_OUTRO_SALARIO = 'Este identificador de divisão já foi usado com outr
 DIVISAO_MUDOU = 'A divisão mudou desde a revisão. Confira de novo antes de gerar.'
 DIVISAO_DESFEITA = 'Esta divisão foi desfeita. Abra a revisão de novo para dividir.'
 DESCRICAO = 'Divisão do salário: {nome}'
+JA_NO_POTE = 'Esta entrada já está numa conta do pote.'
 # Prazo para desfazer, em dias depois da data da geração (SALARIO-49)
 PRAZO_PARA_DESFAZER = 7
 
@@ -179,14 +192,33 @@ def conferir_partes_do_pedido(partes, ajustes, pedido):
         raise ValidationError({'detail': DIVISAO_MUDOU})
 
 
+def partes_da_entrada(usuario, recebimento):
+    """
+    As partes da divisão pelo destino da entrada (AD-066): o plano inteiro
+    em "Dividir"; em "Tudo para", só o pote, com o valor inteiro da entrada
+    como valor fixo. A entrada já numa conta do pote recebe 400 em `receipt`.
+    """
+    partes = plano.partes_do_plano(usuario)
+    destino_id = EntradaDoMes.objects.filter(transacao_id=recebimento.pk).values_list('parte_id', flat=True).first()
+    destino = next((parte for parte in partes if parte.pk == destino_id), None) if destino_id else None
+    if destino is None:
+        return partes
+    if str(recebimento.account_id) in contas_do_pote(destino):
+        raise ValidationError({'receipt': [JA_NO_POTE]})
+    inteira = copy.copy(destino)
+    inteira.tipo_de_regra, inteira.valor = FIXO, recebimento.amount
+    return [inteira]
+
+
 def calcular_com_saidas(usuario, recebimento, ajustes=None, pedido=None, geracao=False):
     """
     A divisão com as saídas desde o recebimento (SALARIO-64 a SALARIO-67,
     SALARIO-69). Devolve `(partes, elegiveis, descontadas, resultado)`;
     `descontadas` é `[(saida, [(parte, valor)])]` (AD-065). Na `geracao`, as partes apontadas
-    pelo pedido são conferidas antes (SALARIO-74).
+    pelo pedido são conferidas antes (SALARIO-74). As partes seguem o
+    destino da entrada (AD-066).
     """
-    partes = plano.partes_do_plano(usuario)
+    partes = partes_da_entrada(usuario, recebimento)
     if geracao:
         conferir_partes_do_pedido(partes, ajustes, pedido)
     lista = list(saidas.elegiveis(usuario, recebimento))
@@ -363,7 +395,7 @@ def gerar(usuario, recebimento_id, chave=None, ajustes=None, pedido=None, total_
             for ordem, item in enumerate(resultado.itens):
                 parte = item.parte
                 registros[parte.pk] = ItemDaDivisao.objects.create(
-                    divisao=divisao, ordem=ordem, nome_da_parte=parte.nome,
+                    divisao=divisao, ordem=ordem, parte_id=parte.pk, nome_da_parte=parte.nome,
                     tipo_de_destino=parte.tipo_de_destino or '',
                     conta=parte.conta if parte.tipo_de_destino == CONTA else None,
                     meta=parte.meta if parte.tipo_de_destino == META else None,
