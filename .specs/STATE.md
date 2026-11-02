@@ -516,27 +516,20 @@
 
 ## Handoff
 
-- **Feature**: `plano-do-mes-intuitivo` concluída, nos dois repositórios
-- **Phase / Task**: Execute concluído (T1 a T26; a T2 foi dispensada porque `Category.created_at` já existia) e verificado: `validation.md` com PASS na 1ª iteração; 62 de 62 ACs com evidência; sensor leve com 4 de 4 mutações mortas
+- **Feature**: Partilha em fluxo único (AD-064), por cima do `plano-do-mes-intuitivo`. O documento da página é `.specs/features/partilha/fluxo.md`; as specs antigas da Partilha saíram.
 - **Completed**:
-  - **Entradas do mês:** escolhidas pelo usuário (AD-060); uma receita conta para um mês só.
-  - **Categorias:** "A distribuir" e "Fora dos potes" (AD-061), com o aceite das sugestões de pote.
-  - **Previsto:** a média recalculada todo mês, sem padrão salvo (AD-063), e o botão "Usar R$ X de {mês}".
-  - **Tela nova do Plano do mês:** etapas, fluxo do salário, potes com nível, quadrado de categoria e barra de ação fixa, seguindo a seção 7.1 do `DESIGN.md` do frontend.
-  - **Assistente da primeira vez.**
-  - **Prévia do "Seu plano":** usa o salário do mês.
-  - **Textos:** "pote" no lugar de "parte" na Partilha.
-  - **Gates:** backend com 1792 testes e frontend com 765, tsc, lint sem erros novos (108 antigos) e build.
-- **In-progress** (file:line): nenhum
-- **Deploy**: migrações `salario.0004_entradas_do_mes` e `salario.0005_remove_padroes_salvos`, já aplicadas no banco local. A 0005 apaga as tabelas de padrões salvos e de recusas.
-- **Dependência**: as branches desta feature saem da `feat/planejamento-das-partes`. O PR do planejamento das partes entra primeiro na `development`.
-- **Lacunas menores do verificador (não aplicadas)**:
-  - testes de CSS: `sticky` da barra de ação, altura mínima de 56px da linha e foco visível na lista de potes;
-  - mover uma categoria e conferir em outro mês;
-  - "Adicionar categorias" num pote com categorias;
-  - categoria desativada fora de `to_distribute`.
-- **Ideias registradas no `PRODUCT.md` do frontend**: livre por dia até o próximo salário, ritmo de gasto, fluxo do dinheiro na Ponte de Comando e quadrado de categoria nas outras listas.
-- **Next step**: o usuário faz o push das duas branches `feat/plano-do-mes-intuitivo` e abre os PRs para a `development`, depois dos PRs do planejamento das partes
+  - página em 4 etapas (Plano, Entradas, Potes, Aplicação), sem "Salário recebido", sem o cartão "Seu plano" separado, sem a coluna lateral e sem o assistente;
+  - a divisão por entrada foi para a Aplicação, ao lado das Rotas;
+  - qualquer entrada do mês pode ser dividida, e o plano informa a divisão de cada entrada;
+  - visual revisto com ui-ux-pro-max e impeccable;
+  - gates: frontend com 754 testes, tsc, lint sem erros novos e build; backend com os testes da Partilha tocados.
+- **Conferido na tela** com a conta importada do Mobills: R$ 4.437,00, as duas entradas "A dividir", os potes com explicação e a Aplicação com "Vai criar 17 Rotas" e "Dividir" por entrada. Largura de celular conferida só pelo agente, numa página de teste.
+- **Pontos em aberto**:
+  - a média de Transporte (R$ 8.289) é puxada pela compra da moto em outubro; não há tratamento de gasto fora do padrão;
+  - o 6º pote repete a cor do 1º, porque só existem 5 cores de série.
+- **Deploy**: migrações `salario.0004_entradas_do_mes` e `salario.0005_remove_padroes_salvos`.
+- **Dependência**: as branches saem da `feat/planejamento-das-partes`, ainda não enviada; o PR dela entra primeiro.
+- **Next step**: o usuário faz o push das branches e abre os PRs para a `development`.
 - **Blockers**: nenhum
 - **Uncommitted files**: nenhum
 - **Branch**: feat/plano-do-mes-intuitivo (backend e frontend)
