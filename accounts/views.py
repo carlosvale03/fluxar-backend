@@ -107,8 +107,8 @@ class AccountViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.Mode
         conta = self.get_object()
         if not conta.is_active:
             if not Goal.objects.filter(user=request.user, account=conta).exists():
-                exigir_adequacao(request.user)
                 conferir_limite(request.user, 'limite_contas')
+                exigir_adequacao(request.user)
                 validar_conta_no_plano(request.user, conta.type)
             conta.is_active = True
             # O post_save recalcula o saldo, que pode estar antigo na conta
