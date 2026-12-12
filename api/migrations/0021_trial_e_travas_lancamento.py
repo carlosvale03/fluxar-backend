@@ -45,7 +45,7 @@ RECURSOS_POR_PLANO = {
         'exportacao_pdf': False,
         'exportacao_xlsx': False,
         'personalizar_dashboard': False,
-        'gestao_do_salario': True,
+        'gestao_do_salario': False,
         'vinculos': False,
     },
     'PREMIUM': {
@@ -108,12 +108,12 @@ LIMITES_POR_PLANO = {
     'ESSENTIAL': {
         'limite_contas': 4,
         'limite_cartoes': 2,
-        'limite_categorias': 10,
+        'limite_categorias': 8,
         'limite_subcategorias': 3,
         'limite_tags': 5,
         'limite_metas': 1,
         'limite_transacoes_dia': None,
-        'limite_parcelas': None,
+        'limite_parcelas': 12,
     },
     'PREMIUM': {
         'limite_contas': None,
