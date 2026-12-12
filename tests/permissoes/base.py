@@ -19,11 +19,11 @@ RECURSOS = [
     'calendario', 'orcamentos', 'metas', 'cartoes', 'compras_parceladas',
     'transacoes_recorrentes', 'tags', 'importacao_ofx', 'importacao_planilha',
     'exportacao_pdf', 'exportacao_xlsx', 'personalizar_dashboard', 'gestao_do_salario',
-    'vinculos',
+    'vinculos', 'contas_avancadas', 'categorias_customizadas',
 ]
 LIMITES = [
     'limite_contas', 'limite_cartoes', 'limite_categorias', 'limite_subcategorias',
-    'limite_tags', 'limite_metas',
+    'limite_tags', 'limite_metas', 'limite_transacoes_dia', 'limite_parcelas',
 ]
 
 

@@ -231,6 +231,16 @@ def chamadas_do_catalogo(t):
             ('filtro com vínculo', lambda: c.get('/api/transactions/', {'linked': 'true'}), 200),
             ('gastos puxados', lambda: c.get('/api/reports/linked-expenses/'), 200),
         ],
+        'contas_avancadas': [
+            ('criar conta poupança', lambda: c.post('/api/accounts/', {
+                'name': 'Poupança', 'type': 'SAVINGS', 'initial_balance': '0.00',
+            }, format='json'), 201),
+        ],
+        'categorias_customizadas': [
+            ('criar categoria customizada', lambda: c.post('/api/categories/', {
+                'name': 'Personalizada', 'type': 'EXPENSE',
+            }, format='json'), 201),
+        ],
     }
 
 
@@ -239,7 +249,7 @@ class UmaRotaPorTravaTests(TravasTestCase):
 
     def test_o_catalogo_com_rota_tem_17_chaves(self):
         self.assertEqual(set(chamadas_do_catalogo(self)), set(RECURSOS) - SEM_ROTA)
-        self.assertEqual(len(chamadas_do_catalogo(self)), 17)
+        self.assertEqual(len(chamadas_do_catalogo(self)), 19)
 
     def test_relatorios_avancados(self):
         self.conferir('relatorios_avancados', chamadas_do_catalogo(self)['relatorios_avancados'])

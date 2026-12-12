@@ -17,7 +17,7 @@ from .base import (
 )
 
 ROTA = '/api/admin/plans/'
-PLANOS = ['COMMON', 'PREMIUM', 'PREMIUM_PLUS']
+PLANOS = ['COMMON', 'ESSENTIAL', 'PREMIUM', 'PREMIUM_PLUS']
 
 
 class PainelDePlanosTestCase(PermissoesTestCase):
@@ -55,10 +55,13 @@ class LeituraTests(PainelDePlanosTestCase):
         fechar('metas', 'COMMON')
         fechar('limite_contas', 'PREMIUM', limite=5)
         catalogo = {t['key']: t for t in self.client.get(ROTA).data['catalog']}
-        self.assertEqual(catalogo['metas']['values'], {'COMMON': False, 'PREMIUM': True, 'PREMIUM_PLUS': True})
+        self.assertEqual(
+            catalogo['metas']['values'],
+            {'COMMON': False, 'ESSENTIAL': True, 'PREMIUM': True, 'PREMIUM_PLUS': True},
+        )
         self.assertEqual(
             catalogo['limite_contas']['values'],
-            {'COMMON': {'limit': None}, 'PREMIUM': {'limit': 5}, 'PREMIUM_PLUS': {'limit': None}},
+            {'COMMON': {'limit': None}, 'ESSENTIAL': {'limit': None}, 'PREMIUM': {'limit': 5}, 'PREMIUM_PLUS': {'limit': None}},
         )
 
     def test_get_recusa_parametro_desconhecido(self):
