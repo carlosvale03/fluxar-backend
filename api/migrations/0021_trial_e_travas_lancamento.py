@@ -113,7 +113,7 @@ LIMITES_POR_PLANO = {
         'limite_tags': 5,
         'limite_metas': 1,
         'limite_transacoes_dia': None,
-        'limite_parcelas': 12,
+        'limite_parcelas': 6,
     },
     'PREMIUM': {
         'limite_contas': None,
