@@ -65,6 +65,7 @@ def criar_padrao_do_cadastro(usuario):
             icon=cat_data["icon"],
             color=cat_data["color"],
             classe=classes.get(cat_data.get("classe")),
+            is_default=True,
             is_active=True,
         )
         # As subcategorias herdam o tipo e a cor da categoria pai
@@ -76,6 +77,7 @@ def criar_padrao_do_cadastro(usuario):
                 type=cat_data["type"],
                 color=cat_data["color"],
                 parent=parent_category,
+                is_default=True,
                 is_active=True,
             )
 

@@ -40,6 +40,7 @@ class UserManager(BaseUserManager):
 class User(AbstractBaseUser, PermissionsMixin):
     PLAN_CHOICES = [
         ('COMMON', 'Comum'),
+        ('ESSENTIAL', 'Essencial'),
         ('PREMIUM', 'Premium'),
         ('PREMIUM_PLUS', 'Premium Plus'),
     ]

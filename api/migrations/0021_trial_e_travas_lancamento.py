@@ -5,6 +5,8 @@ from django.db import migrations, models
 
 RECURSOS_POR_PLANO = {
     'COMMON': {
+        'contas_avancadas': False,
+        'categorias_customizadas': False,
         'relatorios_avancados': False,
         'comparacao_mensal': False,
         'analise_por_tag': False,
@@ -13,7 +15,7 @@ RECURSOS_POR_PLANO = {
         'orcamentos': True,
         'metas': False,
         'cartoes': True,
-        'compras_parceladas': False,
+        'compras_parceladas': True,
         'transacoes_recorrentes': False,
         'tags': False,
         'importacao_ofx': False,
@@ -24,7 +26,31 @@ RECURSOS_POR_PLANO = {
         'gestao_do_salario': False,
         'vinculos': False,
     },
+    'ESSENTIAL': {
+        'contas_avancadas': True,
+        'categorias_customizadas': True,
+        'relatorios_avancados': False,
+        'comparacao_mensal': False,
+        'analise_por_tag': False,
+        'monitor_de_foco': False,
+        'calendario': True,
+        'orcamentos': True,
+        'metas': True,
+        'cartoes': True,
+        'compras_parceladas': True,
+        'transacoes_recorrentes': True,
+        'tags': True,
+        'importacao_ofx': False,
+        'importacao_planilha': False,
+        'exportacao_pdf': False,
+        'exportacao_xlsx': False,
+        'personalizar_dashboard': False,
+        'gestao_do_salario': True,
+        'vinculos': False,
+    },
     'PREMIUM': {
+        'contas_avancadas': True,
+        'categorias_customizadas': True,
         'relatorios_avancados': False,
         'comparacao_mensal': False,
         'analise_por_tag': False,
@@ -45,6 +71,8 @@ RECURSOS_POR_PLANO = {
         'vinculos': True,
     },
     'PREMIUM_PLUS': {
+        'contas_avancadas': True,
+        'categorias_customizadas': True,
         'relatorios_avancados': True,
         'comparacao_mensal': True,
         'analise_por_tag': True,
@@ -68,12 +96,24 @@ RECURSOS_POR_PLANO = {
 
 LIMITES_POR_PLANO = {
     'COMMON': {
-        'limite_contas': 1,
+        'limite_contas': 2,
         'limite_cartoes': 1,
-        'limite_categorias': 3,
-        'limite_subcategorias': 3,
+        'limite_categorias': 0,
+        'limite_subcategorias': 0,
         'limite_tags': 0,
         'limite_metas': 0,
+        'limite_transacoes_dia': 5,
+        'limite_parcelas': 2,
+    },
+    'ESSENTIAL': {
+        'limite_contas': 4,
+        'limite_cartoes': 2,
+        'limite_categorias': 10,
+        'limite_subcategorias': 3,
+        'limite_tags': 5,
+        'limite_metas': 1,
+        'limite_transacoes_dia': None,
+        'limite_parcelas': None,
     },
     'PREMIUM': {
         'limite_contas': None,
@@ -82,6 +122,8 @@ LIMITES_POR_PLANO = {
         'limite_subcategorias': None,
         'limite_tags': None,
         'limite_metas': 3,
+        'limite_transacoes_dia': None,
+        'limite_parcelas': None,
     },
     'PREMIUM_PLUS': {
         'limite_contas': None,
@@ -90,6 +132,8 @@ LIMITES_POR_PLANO = {
         'limite_subcategorias': None,
         'limite_tags': None,
         'limite_metas': None,
+        'limite_transacoes_dia': None,
+        'limite_parcelas': None,
     },
 }
 
@@ -123,6 +167,33 @@ class Migration(migrations.Migration):
             model_name='user',
             name='trial_ends_at',
             field=models.DateTimeField(blank=True, null=True),
+        ),
+        migrations.AlterField(
+            model_name='travadeplano',
+            name='plano',
+            field=models.CharField(
+                choices=[
+                    ('COMMON', 'Comum'),
+                    ('ESSENTIAL', 'Essencial'),
+                    ('PREMIUM', 'Premium'),
+                    ('PREMIUM_PLUS', 'Premium Plus'),
+                ],
+                max_length=20,
+            ),
+        ),
+        migrations.AlterField(
+            model_name='user',
+            name='plan',
+            field=models.CharField(
+                choices=[
+                    ('COMMON', 'Comum'),
+                    ('ESSENTIAL', 'Essencial'),
+                    ('PREMIUM', 'Premium'),
+                    ('PREMIUM_PLUS', 'Premium Plus'),
+                ],
+                default='COMMON',
+                max_length=20,
+            ),
         ),
         migrations.RunPython(aplicar_matriz_lancamento, migrations.RunPython.noop),
     ]
