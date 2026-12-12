@@ -10,7 +10,7 @@ from core.fields import (
     OwnedPrimaryKeyRelatedField, CONTA_NAO_ENCONTRADA, CARTAO_NAO_ENCONTRADO,
     CATEGORIA_NAO_ENCONTRADA, TAG_NAO_ENCONTRADA, CLASSE_NAO_ENCONTRADA, TRANSACAO_NAO_ENCONTRADA,
 )
-from core.travas import conferir_limite, exigir_recurso
+from core.travas import conferir_limite, exigir_adequacao, exigir_recurso
 from core.valores import dinheiro, validar_valor_positivo
 from core.texto import normalizar
 from data_exchange.importacao.texto import normalizar_descricao
@@ -154,6 +154,7 @@ class CategorySerializer(serializers.ModelSerializer):
         user = self.context['request'].user
         parent = validated_data.get('parent')
         
+        exigir_adequacao(user)
         exigir_recurso(user, 'categorias_customizadas')
         # Categorias principais e subcategorias da mesma categoria (PERM-16)
         if parent:
@@ -365,6 +366,7 @@ class TransactionSerializer(serializers.ModelSerializer):
     @transaction.atomic
     def create(self, validated_data):
         user = self.context['request'].user
+        exigir_adequacao(user)
         conferir_limite(user, 'limite_transacoes_dia')
         
         # Extrair dados de recorrência

@@ -129,6 +129,8 @@ class TravaTests(GastoRelacionadoTestCase):
     """VINCULO-20."""
 
     def test_com_o_recurso_travado_enviar_principal_recebe_403(self):
+        from api.models import TravaDePlano
+        TravaDePlano.objects.all().delete()
         liberacao_de_testes(False)
         fechar('vinculos')
         antes = self.total()

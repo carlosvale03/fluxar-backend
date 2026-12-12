@@ -489,15 +489,6 @@ class PlansAdequarView(APIView):
         from accounts.models import Account
         from transactions.models import Category
 
-        status_atual = travas.adequacao_necessaria(request.user)
-        if not status_atual['required']:
-            return Response({
-                'detail': 'Nenhuma adequação pendente.',
-                'downgrade_required': False,
-                'deactivated_accounts': 0,
-                'deactivated_categories': 0,
-            })
-
         keep_ids = request.data.get('keep_account_ids', [])
         if not isinstance(keep_ids, list) or not all(isinstance(i, (str, int)) and not isinstance(i, bool) for i in keep_ids):
             return Response(
@@ -505,27 +496,38 @@ class PlansAdequarView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        contas_elegiveis = travas.contas_ativas_do_plano(request.user)
-        elegiveis_por_id = {str(c.id): c for c in contas_elegiveis}
-        keep_set = {str(i) for i in keep_ids}
-        if not keep_set.issubset(elegiveis_por_id.keys()):
-            return Response(
-                {'keep_account_ids': ['Uma ou mais contas informadas não pertencem à sua conta ativa.']},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        mantidas = [elegiveis_por_id[cid] for cid in keep_set]
-        wallets = sum(1 for c in mantidas if c.type == 'WALLET')
-        checkings = sum(1 for c in mantidas if c.type == 'CHECKING')
-        outros = [c for c in mantidas if c.type not in ('WALLET', 'CHECKING')]
-        if outros or wallets > 1 or checkings > 1:
-            return Response(
-                {'keep_account_ids': ['No plano Comum você pode manter no máximo 1 Carteira e 1 Conta Corrente.']},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        desativar_ids = [c.id for c in contas_elegiveis if str(c.id) not in keep_set]
         with transaction.atomic():
+            # Trava o usuário para evitar race condition com criação simultânea de conta
+            get_user_model().objects.select_for_update().filter(pk=request.user.pk).exists()
+            status_atual = travas.adequacao_necessaria(request.user)
+            if not status_atual['required']:
+                return Response({
+                    'detail': 'Nenhuma adequação pendente.',
+                    'downgrade_required': False,
+                    'deactivated_accounts': 0,
+                    'deactivated_categories': 0,
+                })
+
+            contas_elegiveis = travas.contas_ativas_do_plano(request.user)
+            elegiveis_por_id = {str(c.id): c for c in contas_elegiveis}
+            keep_set = {str(i) for i in keep_ids}
+            if not keep_set.issubset(elegiveis_por_id.keys()):
+                return Response(
+                    {'keep_account_ids': ['Uma ou mais contas informadas não pertencem à sua conta ativa.']},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            mantidas = [elegiveis_por_id[cid] for cid in keep_set]
+            wallets = sum(1 for c in mantidas if c.type == 'WALLET')
+            checkings = sum(1 for c in mantidas if c.type == 'CHECKING')
+            outros = [c for c in mantidas if c.type not in ('WALLET', 'CHECKING')]
+            if outros or wallets > 1 or checkings > 1:
+                return Response(
+                    {'keep_account_ids': ['No plano Comum você pode manter no máximo 1 Carteira e 1 Conta Corrente.']},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            desativar_ids = [c.id for c in contas_elegiveis if str(c.id) not in keep_set]
             deactivated_accounts = 0
             if desativar_ids:
                 deactivated_accounts = Account.objects.filter(

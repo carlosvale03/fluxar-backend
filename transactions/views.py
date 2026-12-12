@@ -15,7 +15,7 @@ from .services import COMPRA_EM_FATURA_PAGA, TransactionService, em_fatura_paga,
 from .vinculos import desfazer_vinculos, desvincular, vincular
 from core.filtros import PAGINACAO, ParametrosConhecidosMixin
 from core.mixins import UserQuerySetMixin
-from core.travas import LimiteDoPlano, RecursoLiberado, acesso, conferir_limite, exigir_recurso
+from core.travas import LimiteDoPlano, RecursoLiberado, acesso, conferir_limite, exigir_adequacao, exigir_recurso
 from rest_framework.exceptions import ValidationError
 from accounts.models import Account
 from accounts.saldo import recalcular
@@ -247,6 +247,7 @@ class TransactionViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.
 
     @action(detail=False, methods=['post'])
     def transfer(self, request):
+        exigir_adequacao(request.user)
         conferir_limite(request.user, 'limite_transacoes_dia')
         serializer = TransferSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
@@ -267,6 +268,7 @@ class TransactionViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.
         permission_classes=[permissions.IsAuthenticated, RecursoLiberado('cartoes')],
     )
     def credit_card_expense(self, request):
+        exigir_adequacao(request.user)
         conferir_limite(request.user, 'limite_transacoes_dia')
         serializer = CreditCardExpenseSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
