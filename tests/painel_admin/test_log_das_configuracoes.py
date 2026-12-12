@@ -1,7 +1,7 @@
 """
 Log das mudanças das configurações, com o antes e o depois (ADMIN-09).
 """
-from api.models import GlobalSetting, SystemLog
+from api.models import GlobalSetting, SystemLog, TravaDePlano
 from api.sessoes import criar_sessao
 from core import manutencao, travas
 
@@ -15,6 +15,8 @@ class LogDasConfiguracoesTests(PainelAdminTestCase):
 
     def setUp(self):
         super().setUp()
+        TravaDePlano.objects.all().delete()
+        travas.invalidar()
         self.addCleanup(manutencao.invalidar)
         self.addCleanup(travas.invalidar)
         # Com a manutenção ligada, o administrador passa pelo token (SESSAO-22)

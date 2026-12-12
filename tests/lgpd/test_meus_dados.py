@@ -39,7 +39,9 @@ class MeusDadosTests(APITestCase):
         # A exportação de transações em XLSX travada no plano Comum, sem a
         # liberação para testes
         GlobalSetting.objects.update_or_create(key='testing_unlock', defaults={'value': 'false'})
-        TravaDePlano.objects.create(chave='exportacao_xlsx', plano='COMMON', liberado=False)
+        TravaDePlano.objects.update_or_create(
+            chave='exportacao_xlsx', plano='COMMON', defaults={'liberado': False, 'limite': None},
+        )
         travas.invalidar()
         self.client.force_authenticate(user=self.a.usuario)
 
