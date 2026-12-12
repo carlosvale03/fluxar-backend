@@ -158,6 +158,8 @@ class TravaTests(FiltrosTestCase):
     """VINCULO-20."""
 
     def test_com_o_recurso_travado_os_filtros_recebem_403(self):
+        from api.models import TravaDePlano
+        TravaDePlano.objects.all().delete()
         liberacao_de_testes(False)
         fechar('vinculos')
         chamadas = [

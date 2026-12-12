@@ -14,6 +14,7 @@ from django.core.cache import cache
 from django.db import transaction
 
 from accounts.models import Account
+from api.models import TravaDePlano
 from core import travas
 from core.travas import LimiteDoPlano, conferir_limite
 from data_exchange.importacao.contas import acertar_saldos, criar_contas
@@ -34,6 +35,7 @@ class ContasDaImportacaoTestCase(ImportacaoTestCase):
     def setUp(self):
         super().setUp()
         cache.clear()
+        TravaDePlano.objects.all().delete()
         travas.invalidar()
         self.addCleanup(travas.invalidar)
         liberacao_de_testes(False)

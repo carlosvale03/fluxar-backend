@@ -40,7 +40,9 @@ class ImportacaoCompletaTestCase(ImportacaoTestCase):
 
     def setUp(self):
         super().setUp()
+        from api.models import TravaDePlano
         cache.clear()
+        TravaDePlano.objects.all().delete()
         travas.invalidar()
         self.addCleanup(travas.invalidar)
         liberacao_de_testes(False)
