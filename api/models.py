@@ -40,6 +40,7 @@ class UserManager(BaseUserManager):
 class User(AbstractBaseUser, PermissionsMixin):
     PLAN_CHOICES = [
         ('COMMON', 'Comum'),
+        ('ESSENTIAL', 'Essencial'),
         ('PREMIUM', 'Premium'),
         ('PREMIUM_PLUS', 'Premium Plus'),
     ]
@@ -54,6 +55,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     name = models.CharField('nome', max_length=255)
     email = models.EmailField('e-mail', unique=True)
     plan = models.CharField(max_length=20, choices=PLAN_CHOICES, default='COMMON')
+    trial_ends_at = models.DateTimeField(null=True, blank=True)
     role = models.CharField(max_length=10, choices=ROLE_CHOICES, default='USER')
     email_verified = models.BooleanField(default=False)
     
@@ -117,6 +119,14 @@ class User(AbstractBaseUser, PermissionsMixin):
     @property
     def is_premium_plus(self):
         return self.plan == 'PREMIUM_PLUS'
+
+    @property
+    def trial_ativo(self):
+        return (
+            self.plan == 'COMMON'
+            and self.trial_ends_at is not None
+            and self.trial_ends_at > timezone.now()
+        )
 
 class EmailVerificationToken(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='verification_tokens')

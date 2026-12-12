@@ -84,14 +84,17 @@ class UserRegisterSerializer(serializers.ModelSerializer):
         validated_data.pop('password_confirm')
 
         # Cria o usuário usando o manager customizado (faz hash da senha)
+        from datetime import timedelta
         from django.utils import timezone
 
+        agora = timezone.now()
         user = User.objects.create_user(
             email=validated_data['email'],
             name=validated_data['name'],
             password=validated_data['password'],
+            trial_ends_at=agora + timedelta(days=14),
             terms_accepted=validated_data.get('terms_accepted', False),
-            terms_accepted_at=timezone.now() if validated_data.get('terms_accepted') else None
+            terms_accepted_at=agora if validated_data.get('terms_accepted') else None
         )
         # O aceite da versão vigente, com data e hora (LGPD-26), e a decisão
         # sobre o consentimento só quando ele é dado (LGPD-33)

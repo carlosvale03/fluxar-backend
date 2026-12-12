@@ -139,6 +139,8 @@ class InativarContasTests(SaldoTestCase):
         self.assertFalse(self.ativa(self.inativa))
 
     def test_reativar_abaixo_do_limite_do_plano_e_aceito(self):
+        from api.models import TravaDePlano
+        TravaDePlano.objects.all().delete()
         liberacao_de_testes(False)
         fechar('limite_contas', limite=4)
         resp = self.reativar(self.inativa)

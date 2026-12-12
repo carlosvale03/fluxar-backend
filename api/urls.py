@@ -7,6 +7,8 @@ from .views import (
     LogoutView,
     MeView,
     PlansView,
+    PlansDowngradeStatusView,
+    PlansAdequarView,
     ChangePasswordView,
     PedidoDeExclusaoView,
     ExportarMeusDadosView,
@@ -52,6 +54,8 @@ urlpatterns = [
 
     # Página de planos (PERM-27)
     path('plans/', PlansView.as_view(), name='plans'),
+    path('plans/downgrade-status/', PlansDowngradeStatusView.as_view(), name='plans_downgrade_status'),
+    path('plans/adequar/', PlansAdequarView.as_view(), name='plans_adequar'),
 
     # User Management
     path('users/me/', MeView.as_view(), name='users_me'), # Alias comum em REST

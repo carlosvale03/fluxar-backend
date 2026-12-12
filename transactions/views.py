@@ -15,7 +15,7 @@ from .services import COMPRA_EM_FATURA_PAGA, TransactionService, em_fatura_paga,
 from .vinculos import desfazer_vinculos, desvincular, vincular
 from core.filtros import PAGINACAO, ParametrosConhecidosMixin
 from core.mixins import UserQuerySetMixin
-from core.travas import RecursoLiberado, conferir_limite, exigir_recurso
+from core.travas import LimiteDoPlano, RecursoLiberado, acesso, conferir_limite, exigir_recurso
 from rest_framework.exceptions import ValidationError
 from accounts.models import Account
 from accounts.saldo import recalcular
@@ -247,6 +247,7 @@ class TransactionViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.
 
     @action(detail=False, methods=['post'])
     def transfer(self, request):
+        conferir_limite(request.user, 'limite_transacoes_dia')
         serializer = TransferSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
@@ -266,12 +267,16 @@ class TransactionViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.
         permission_classes=[permissions.IsAuthenticated, RecursoLiberado('cartoes')],
     )
     def credit_card_expense(self, request):
+        conferir_limite(request.user, 'limite_transacoes_dia')
         serializer = CreditCardExpenseSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         # Parcelar acima de 1x e lançar com tags dependem do plano (PERM-15)
         if data['installments'] > 1:
             exigir_recurso(request.user, 'compras_parceladas')
+            limite_p = acesso(request.user).limite('limite_parcelas')
+            if limite_p is not None and data['installments'] > limite_p:
+                raise LimiteDoPlano('limite_parcelas', limite_p)
         if data.get('tags'):
             exigir_recurso(request.user, 'tags')
         if data.get('principal') is not None:

@@ -20,7 +20,7 @@ from goals.models import Goal
 
 from .base import LIMITES, RECURSOS, PermissoesTestCase, criar_admin, criar_usuario, fechar, liberacao_de_testes
 
-PLANOS = ['COMMON', 'PREMIUM', 'PREMIUM_PLUS']
+PLANOS = ['COMMON', 'ESSENTIAL', 'PREMIUM', 'PREMIUM_PLUS']
 
 
 def fechar_tudo(plano='COMMON'):

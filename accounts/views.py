@@ -15,7 +15,7 @@ from core.datas import hoje
 from core.fields import CONTA_NAO_ENCONTRADA
 from core.filtros import ParametrosConhecidosMixin
 from core.mixins import UserQuerySetMixin
-from core.travas import RecursoLiberado, conferir_limite
+from core.travas import RecursoLiberado, conferir_limite, validar_conta_no_plano
 from core.valores import ler_saldo
 from goals.models import Goal
 from transactions.models import Transaction
@@ -108,6 +108,7 @@ class AccountViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.Mode
         if not conta.is_active:
             if not Goal.objects.filter(user=request.user, account=conta).exists():
                 conferir_limite(request.user, 'limite_contas')
+                validar_conta_no_plano(request.user, conta.type)
             conta.is_active = True
             # O post_save recalcula o saldo, que pode estar antigo na conta
             # excluída antes da correção (accounts/signals.py, SALDO-01)

@@ -16,11 +16,13 @@ limite, e a liberação sem a chave vale ligada (PERM-28).
 testes liberam tudo; senão vale a configuração do plano atual do usuário,
 lido do banco a cada requisição (PERM-04, PERM-09, PERM-23, PERM-26).
 """
+import math
 import time
 from dataclasses import dataclass
 from typing import Callable, Optional
 
 from django.db.models import Q
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import APIException
 from rest_framework.permissions import BasePermission
@@ -28,9 +30,9 @@ from rest_framework.permissions import BasePermission
 from accounts.models import Account, CreditCard
 from api.models import GlobalSetting, TravaDePlano
 from goals.models import Goal
-from transactions.models import Category, Tag
+from transactions.models import Category, Tag, Transaction
 
-PLANOS = ('COMMON', 'PREMIUM', 'PREMIUM_PLUS')
+PLANOS = ('COMMON', 'ESSENTIAL', 'PREMIUM', 'PREMIUM_PLUS')
 RECURSO = 'recurso'
 LIMITE = 'limite'
 TTL = 30
@@ -53,12 +55,12 @@ def _contar_cartoes(usuario, **contexto):
 
 
 def _contar_categorias(usuario, **contexto):
-    return Category.objects.filter(user=usuario, is_active=True, parent__isnull=True).count()
+    return Category.objects.filter(user=usuario, is_active=True, parent__isnull=True, is_default=False).count()
 
 
 def _contar_subcategorias(usuario, parent=None, **contexto):
     """Subcategorias ativas da categoria-pai informada."""
-    return Category.objects.filter(user=usuario, is_active=True, parent=parent).count()
+    return Category.objects.filter(user=usuario, is_active=True, parent=parent, is_default=False).count()
 
 
 def _contar_tags(usuario, **contexto):
@@ -67,6 +69,15 @@ def _contar_tags(usuario, **contexto):
 
 def _contar_metas(usuario, **contexto):
     return Goal.objects.filter(user=usuario, is_active=True).count()
+
+
+def _contar_transacoes_hoje(usuario, **contexto):
+    hoje = timezone.localdate()
+    return Transaction.objects.filter(
+        user=usuario,
+        created_at__date=hoje,
+        is_balance_adjustment=False,
+    ).count()
 
 
 # Catálogo ------------------------------------------------------------------
@@ -119,14 +130,24 @@ CATALOGO = {trava.chave: trava for trava in (
         'vinculos', 'Vínculos entre transações',
         'Criar e trocar vínculos entre transações, filtro de vinculadas e relatório de gastos puxados.',
     ),
+    _recurso(
+        'contas_avancadas', 'Contas avançadas',
+        'Contas de Poupança, Investimento e múltiplas contas além de 1 Carteira e 1 Conta Corrente.',
+    ),
+    _recurso(
+        'categorias_customizadas', 'Categorias personalizadas',
+        'Criar categorias e subcategorias além das padrão do sistema.',
+    ),
     _limite('limite_contas', 'Contas', 'Contas ativas, sem contar os cofrinhos criados por metas.', _contar_contas),
     _limite('limite_cartoes', 'Cartões', 'Cartões ativos.', _contar_cartoes),
-    _limite('limite_categorias', 'Categorias', 'Categorias principais ativas.', _contar_categorias),
+    _limite('limite_categorias', 'Categorias', 'Categorias principais personalizadas ativas.', _contar_categorias),
     _limite(
-        'limite_subcategorias', 'Subcategorias', 'Subcategorias ativas de uma mesma categoria.', _contar_subcategorias,
+        'limite_subcategorias', 'Subcategorias', 'Subcategorias personalizadas ativas de uma mesma categoria.', _contar_subcategorias,
     ),
     _limite('limite_tags', 'Tags', 'Tags.', _contar_tags),
     _limite('limite_metas', 'Metas', 'Metas ativas.', _contar_metas),
+    _limite('limite_transacoes_dia', 'Transações por dia', 'Lançamentos criados no mesmo dia.', _contar_transacoes_hoje),
+    _limite('limite_parcelas', 'Parcelas no cartão', 'Máximo de parcelas por compra no cartão.', lambda *_a, **_kw: 0),
 )}
 
 
@@ -219,8 +240,11 @@ def catalogo_com_valores(config):
 @dataclass(frozen=True)
 class Acesso:
     plano: str
+    plano_efetivo: str
     is_admin: bool
     testing_unlock: bool
+    trial_active: bool
+    trial_ends_at: Optional[object]
     _config: Configuracao
 
     @property
@@ -228,24 +252,36 @@ class Acesso:
         """Administrador e liberação para testes: tudo liberado, sem limite (PERM-09, PERM-23)."""
         return self.is_admin or self.testing_unlock
 
+    @property
+    def trial_days_left(self):
+        if not self.trial_active or self.trial_ends_at is None:
+            return 0
+        restante = (self.trial_ends_at - timezone.now()).total_seconds()
+        return max(0, math.ceil(restante / 86400))
+
     def recurso_liberado(self, chave):
         assert CATALOGO[chave].tipo == RECURSO, chave
-        return self.livre or valor_configurado(self._config, chave, self.plano)
+        return self.livre or valor_configurado(self._config, chave, self.plano_efetivo)
 
     def limite(self, chave):
         """O limite da trava para o usuário; `None` é sem limite."""
         assert CATALOGO[chave].tipo == LIMITE, chave
         if self.livre:
             return None
-        return valor_configurado(self._config, chave, self.plano)
+        return valor_configurado(self._config, chave, self.plano_efetivo)
 
 
 def acesso(usuario):
     config = configuracao()
+    em_trial = bool(getattr(usuario, 'trial_ativo', False))
+    plano_efetivo = 'PREMIUM' if em_trial else usuario.plan
     return Acesso(
         plano=usuario.plan,
+        plano_efetivo=plano_efetivo,
         is_admin=bool(usuario.is_active and usuario.role == 'ADMIN'),
         testing_unlock=config.testing_unlock,
+        trial_active=em_trial,
+        trial_ends_at=getattr(usuario, 'trial_ends_at', None),
         _config=config,
     )
 
@@ -334,7 +370,72 @@ def conferir_limite(usuario, chave, quantidade=1, **contexto):
 # Acesso informado ao frontend ----------------------------------------------
 
 # Limites cujo uso depende de um contexto; o /auth/me informa só o limite
-LIMITES_POR_CONTEXTO = frozenset({'limite_subcategorias'})
+LIMITES_POR_CONTEXTO = frozenset({'limite_subcategorias', 'limite_parcelas'})
+
+
+def contas_ativas_do_plano(usuario):
+    """Contas ativas do usuário excluindo cofrinhos de metas."""
+    cofrinhos_de_metas = Goal.objects.filter(user=usuario).values('account_id')
+    return Account.objects.filter(user=usuario, is_active=True).exclude(
+        Q(type='PIGGY_BANK') & Q(pk__in=cofrinhos_de_metas)
+    )
+
+
+def validar_conta_no_plano(usuario, tipo_conta):
+    """
+    No plano Comum (`contas_avancadas` desligado), o usuário só pode manter
+    1 Carteira (`WALLET`) e 1 Conta Corrente (`CHECKING`), sem outros tipos.
+    """
+    decisao = acesso(usuario)
+    if decisao.livre or decisao.recurso_liberado('contas_avancadas'):
+        return
+    if tipo_conta not in ('WALLET', 'CHECKING'):
+        raise PlanoBloqueado('contas_avancadas')
+    if contas_ativas_do_plano(usuario).filter(type=tipo_conta).exists():
+        raise LimiteDoPlano('limite_contas', 1)
+
+
+def adequacao_necessaria(usuario):
+    """
+    Verifica se o usuário (ex.: após fim do trial de 14 dias) possui contas ou
+    categorias personalizadas ativas acima do permitido no plano atual.
+    """
+    decisao = acesso(usuario)
+    if decisao.livre:
+        return {
+            'required': False,
+            'accounts_required': False,
+            'categories_required': False,
+            'active_accounts': [],
+            'custom_categories_count': 0,
+        }
+
+    contas = list(contas_ativas_do_plano(usuario).order_by('created_at'))
+    accounts_required = False
+    if not decisao.recurso_liberado('contas_avancadas'):
+        wallets = sum(1 for c in contas if c.type == 'WALLET')
+        checkings = sum(1 for c in contas if c.type == 'CHECKING')
+        outros = any(c.type not in ('WALLET', 'CHECKING') for c in contas)
+        accounts_required = wallets > 1 or checkings > 1 or outros
+
+    custom_categories_count = 0
+    categories_required = False
+    if not decisao.recurso_liberado('categorias_customizadas'):
+        custom_categories_count = Category.objects.filter(
+            user=usuario, is_active=True, is_default=False,
+        ).count()
+        categories_required = custom_categories_count > 0
+
+    return {
+        'required': accounts_required or categories_required,
+        'accounts_required': accounts_required,
+        'categories_required': categories_required,
+        'active_accounts': [
+            {'id': str(c.id), 'name': c.name, 'type': c.type, 'balance': str(c.balance)}
+            for c in contas
+        ] if accounts_required else [],
+        'custom_categories_count': custom_categories_count,
+    }
 
 
 def acesso_na_api(usuario):
@@ -356,6 +457,11 @@ def acesso_na_api(usuario):
         'is_admin': decisao.is_admin,
         'testing_unlock': decisao.testing_unlock,
         'plan': decisao.plano,
+        'effective_plan': decisao.plano_efetivo,
+        'trial_active': decisao.trial_active,
+        'trial_days_left': decisao.trial_days_left,
+        'trial_ends_at': decisao.trial_ends_at.isoformat() if decisao.trial_ends_at else None,
+        'downgrade_required': adequacao_necessaria(usuario)['required'],
         'features': {
             trava.chave: decisao.recurso_liberado(trava.chave)
             for trava in CATALOGO.values() if trava.tipo == RECURSO

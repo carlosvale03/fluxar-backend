@@ -34,13 +34,13 @@ class DashboardTests(PainelAdminTestCase):
 
         # 7 cadastros, 3 em planos pagos: 42,857...% com uma casa
         self.assertEqual(dados['total_users'], 7)
-        self.assertEqual(dados['users_by_plan'], {'COMMON': 4, 'PREMIUM': 2, 'PREMIUM_PLUS': 1})
+        self.assertEqual(dados['users_by_plan'], {'COMMON': 4, 'ESSENTIAL': 0, 'PREMIUM': 2, 'PREMIUM_PLUS': 1})
         self.assertEqual(dados['paid_users_percentage'], '42.9')
 
     def test_porcentagem_redonda_tambem_tem_uma_casa_decimal(self):
         dados = self.client.get(URL).json()
 
-        self.assertEqual(dados['users_by_plan'], {'COMMON': 1, 'PREMIUM': 0, 'PREMIUM_PLUS': 1})
+        self.assertEqual(dados['users_by_plan'], {'COMMON': 1, 'ESSENTIAL': 0, 'PREMIUM': 0, 'PREMIUM_PLUS': 1})
         self.assertEqual(dados['paid_users_percentage'], '50.0')
 
     def test_sem_receita_nem_valores_fixos(self):

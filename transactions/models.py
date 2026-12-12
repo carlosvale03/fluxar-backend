@@ -42,6 +42,7 @@ class Category(models.Model):
     # Hierarquia e Templates
     parent = models.ForeignKey('self', on_delete=models.CASCADE, null=True, blank=True, related_name='subcategories', help_text="Categoria pai (opcional, para subcategorias)")
     is_template = models.BooleanField(default=False, help_text="Se True, serve apenas como molde para novos usuários")
+    is_default = models.BooleanField(default=False, help_text="Se True, faz parte das categorias padrão do sistema")
     # Classe própria da categoria de despesa; sem ela, vale a da mãe (CLASSE-16)
     classe = models.ForeignKey(
         ClasseDeDespesa, on_delete=models.SET_NULL, null=True, blank=True, related_name='categorias',

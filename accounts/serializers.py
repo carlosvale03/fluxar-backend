@@ -3,7 +3,7 @@ from .models import Account, CreditCard, CreditCardInvoice
 from .faturas import proximo_vencimento, status_exibido
 from .services import AccountService, CreditCardService
 from core.fields import OwnedPrimaryKeyRelatedField, CONTA_NAO_ENCONTRADA
-from core.travas import conferir_limite
+from core.travas import conferir_limite, validar_conta_no_plano
 from core.valores import dinheiro, validar_valor_positivo
 
 class AccountSerializer(serializers.ModelSerializer):
@@ -23,6 +23,7 @@ class AccountSerializer(serializers.ModelSerializer):
         # Só a criação confere o limite; o cofrinho de uma meta nasce fora
         # daqui e não conta (PERM-16)
         conferir_limite(user, 'limite_contas')
+        validar_conta_no_plano(user, validated_data.get('type', 'CHECKING'))
         validated_data['user'] = user
         return super().create(validated_data)
 
