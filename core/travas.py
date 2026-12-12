@@ -16,11 +16,13 @@ limite, e a liberação sem a chave vale ligada (PERM-28).
 testes liberam tudo; senão vale a configuração do plano atual do usuário,
 lido do banco a cada requisição (PERM-04, PERM-09, PERM-23, PERM-26).
 """
+import math
 import time
 from dataclasses import dataclass
 from typing import Callable, Optional
 
 from django.db.models import Q
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import APIException
 from rest_framework.permissions import BasePermission
@@ -219,8 +221,11 @@ def catalogo_com_valores(config):
 @dataclass(frozen=True)
 class Acesso:
     plano: str
+    plano_efetivo: str
     is_admin: bool
     testing_unlock: bool
+    trial_active: bool
+    trial_ends_at: Optional[object]
     _config: Configuracao
 
     @property
@@ -228,24 +233,36 @@ class Acesso:
         """Administrador e liberação para testes: tudo liberado, sem limite (PERM-09, PERM-23)."""
         return self.is_admin or self.testing_unlock
 
+    @property
+    def trial_days_left(self):
+        if not self.trial_active or self.trial_ends_at is None:
+            return 0
+        restante = (self.trial_ends_at - timezone.now()).total_seconds()
+        return max(0, math.ceil(restante / 86400))
+
     def recurso_liberado(self, chave):
         assert CATALOGO[chave].tipo == RECURSO, chave
-        return self.livre or valor_configurado(self._config, chave, self.plano)
+        return self.livre or valor_configurado(self._config, chave, self.plano_efetivo)
 
     def limite(self, chave):
         """O limite da trava para o usuário; `None` é sem limite."""
         assert CATALOGO[chave].tipo == LIMITE, chave
         if self.livre:
             return None
-        return valor_configurado(self._config, chave, self.plano)
+        return valor_configurado(self._config, chave, self.plano_efetivo)
 
 
 def acesso(usuario):
     config = configuracao()
+    em_trial = bool(getattr(usuario, 'trial_ativo', False))
+    plano_efetivo = 'PREMIUM' if em_trial else usuario.plan
     return Acesso(
         plano=usuario.plan,
+        plano_efetivo=plano_efetivo,
         is_admin=bool(usuario.is_active and usuario.role == 'ADMIN'),
         testing_unlock=config.testing_unlock,
+        trial_active=em_trial,
+        trial_ends_at=getattr(usuario, 'trial_ends_at', None),
         _config=config,
     )
 
@@ -356,6 +373,10 @@ def acesso_na_api(usuario):
         'is_admin': decisao.is_admin,
         'testing_unlock': decisao.testing_unlock,
         'plan': decisao.plano,
+        'effective_plan': decisao.plano_efetivo,
+        'trial_active': decisao.trial_active,
+        'trial_days_left': decisao.trial_days_left,
+        'trial_ends_at': decisao.trial_ends_at.isoformat() if decisao.trial_ends_at else None,
         'features': {
             trava.chave: decisao.recurso_liberado(trava.chave)
             for trava in CATALOGO.values() if trava.tipo == RECURSO

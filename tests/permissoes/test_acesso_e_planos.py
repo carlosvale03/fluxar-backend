@@ -6,6 +6,9 @@ liberação para testes está ligada, os recursos liberados e, para cada limite,
 o valor e o uso atual. `GET /api/plans/` mostra o que cada plano libera e o
 plano do usuário; exige login, mas não exige ser administrador.
 """
+from datetime import timedelta
+
+from django.utils import timezone
 from rest_framework import status
 
 from accounts.models import Account
@@ -85,6 +88,35 @@ class AcessoNoMeTests(PermissoesTestCase):
         resposta = self.client.get(f'/api/admin/users/{self.usuario.pk}/')
         self.assertEqual(resposta.status_code, status.HTTP_200_OK)
         self.assertNotIn('access', resposta.data)
+
+    def test_trial_de_14_dias_libera_recursos_do_premium_para_usuario_comum(self):
+        liberacao_de_testes(False)
+        fechar('gestao_do_salario', 'COMMON')
+        fechar('exportacao_pdf', 'PREMIUM')
+        User.objects.filter(pk=self.usuario.pk).update(trial_ends_at=timezone.now() + timedelta(days=14))
+        self.client.force_authenticate(user=User.objects.get(pk=self.usuario.pk))
+
+        access = self.client.get(ME).data['access']
+
+        self.assertEqual(access['plan'], 'COMMON')
+        self.assertEqual(access['effective_plan'], 'PREMIUM')
+        self.assertIs(access['trial_active'], True)
+        self.assertGreaterEqual(access['trial_days_left'], 13)
+        self.assertIs(access['features']['gestao_do_salario'], True)
+        self.assertIs(access['features']['exportacao_pdf'], False)
+
+    def test_trial_expirado_volta_para_regras_do_comum(self):
+        liberacao_de_testes(False)
+        fechar('gestao_do_salario', 'COMMON')
+        User.objects.filter(pk=self.usuario.pk).update(trial_ends_at=timezone.now() - timedelta(days=1))
+        self.client.force_authenticate(user=User.objects.get(pk=self.usuario.pk))
+
+        access = self.client.get(ME).data['access']
+
+        self.assertEqual(access['effective_plan'], 'COMMON')
+        self.assertIs(access['trial_active'], False)
+        self.assertEqual(access['trial_days_left'], 0)
+        self.assertIs(access['features']['gestao_do_salario'], False)
 
 
 class PaginaDePlanosTests(PermissoesTestCase):

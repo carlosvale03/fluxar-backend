@@ -62,5 +62,6 @@ class PermissoesTestCase(APITestCase):
 
     def setUp(self):
         cache.clear()
+        TravaDePlano.objects.all().delete()
         travas.invalidar()
         self.addCleanup(travas.invalidar)
