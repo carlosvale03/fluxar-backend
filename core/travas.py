@@ -19,6 +19,7 @@ lido do banco a cada requisição (PERM-04, PERM-09, PERM-23, PERM-26).
 import math
 import time
 from dataclasses import dataclass
+from datetime import datetime, time as dt_time, timedelta
 from typing import Callable, Optional
 
 from django.db.models import Q
@@ -28,6 +29,7 @@ from rest_framework.exceptions import APIException
 from rest_framework.permissions import BasePermission
 
 from accounts.models import Account, CreditCard
+from core.datas import BRASILIA, hoje
 from api.models import GlobalSetting, TravaDePlano
 from goals.models import Goal
 from transactions.models import Category, Tag, Transaction
@@ -72,12 +74,19 @@ def _contar_metas(usuario, **contexto):
 
 
 def _contar_transacoes_hoje(usuario, **contexto):
-    hoje = timezone.localdate()
-    return Transaction.objects.filter(
-        user=usuario,
-        created_at__date=hoje,
-        is_balance_adjustment=False,
-    ).count()
+    inicio = datetime.combine(hoje(), dt_time.min, tzinfo=BRASILIA)
+    fim = inicio + timedelta(days=1)
+    return (
+        Transaction.objects.filter(
+            user=usuario,
+            created_at__gte=inicio,
+            created_at__lt=fim,
+            is_balance_adjustment=False,
+        )
+        .exclude(type='TRANSFER_IN')
+        .filter(Q(installment_number__isnull=True) | Q(installment_number=1))
+        .count()
+    )
 
 
 # Catálogo ------------------------------------------------------------------
@@ -381,7 +390,19 @@ def contas_ativas_do_plano(usuario):
     )
 
 
-def validar_conta_no_plano(usuario, tipo_conta):
+class AdequacaoPendente(APIException):
+    """HTTP 403 quando o usuário precisa adequar contas/categorias após o trial."""
+    status_code = status.HTTP_403_FORBIDDEN
+    default_detail = 'Adeque suas contas e categorias ao seu plano atual antes de criar novos registros.'
+    default_code = 'downgrade_required'
+
+
+def exigir_adequacao(usuario):
+    if adequacao_necessaria(usuario)['required']:
+        raise AdequacaoPendente()
+
+
+def validar_conta_no_plano(usuario, tipo_conta, ignorar_conta_id=None):
     """
     No plano Comum (`contas_avancadas` desligado), o usuário só pode manter
     1 Carteira (`WALLET`) e 1 Conta Corrente (`CHECKING`), sem outros tipos.
@@ -391,7 +412,10 @@ def validar_conta_no_plano(usuario, tipo_conta):
         return
     if tipo_conta not in ('WALLET', 'CHECKING'):
         raise PlanoBloqueado('contas_avancadas')
-    if contas_ativas_do_plano(usuario).filter(type=tipo_conta).exists():
+    qs = contas_ativas_do_plano(usuario).filter(type=tipo_conta)
+    if ignorar_conta_id is not None:
+        qs = qs.exclude(pk=ignorar_conta_id)
+    if qs.exists():
         raise LimiteDoPlano('limite_contas', 1)
 
 
