@@ -300,3 +300,114 @@ class NovasTravasEAdequacaoTests(PermissoesTestCase):
         # No plano COMMON não pode reativar cc2 nem poupança
         r_reativar = self.client.post(f'/api/accounts/{cc2.id}/reactivate/')
         self.assertEqual(r_reativar.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_patch_nao_permite_trocar_tipo_de_conta_para_tipo_bloqueado_no_comum(self):
+        liberacao_de_testes(False)
+        fechar('contas_avancadas', 'COMMON')
+        fechar('limite_contas', 'COMMON', limite=2)
+        usuario = criar_usuario('comum_patch', plan='COMMON')
+        self.client.force_authenticate(user=usuario)
+
+        r_checking = self.client.post('/api/accounts/', {
+            'name': 'Banco X', 'type': 'CHECKING', 'initial_balance': '0.00',
+        }, format='json')
+        self.assertEqual(r_checking.status_code, status.HTTP_201_CREATED)
+        conta_id = r_checking.data['id']
+
+        r_patch_savings = self.client.patch(f'/api/accounts/{conta_id}/', {'type': 'SAVINGS'}, format='json')
+        self.assertEqual(r_patch_savings.status_code, status.HTTP_403_FORBIDDEN)
+
+        r_patch_wallet = self.client.patch(f'/api/accounts/{conta_id}/', {'type': 'WALLET'}, format='json')
+        self.assertEqual(r_patch_wallet.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Renomear a mesma conta continua liberado
+        r_patch_nome = self.client.patch(f'/api/accounts/{conta_id}/', {'name': 'Banco X2'}, format='json')
+        self.assertEqual(r_patch_nome.status_code, status.HTTP_200_OK)
+
+    def test_adequacao_pendente_bloqueia_criacao_de_transacao_na_api(self):
+        from datetime import date
+        from accounts.models import Account
+        from transactions.models import Category
+
+        liberacao_de_testes(False)
+        fechar('contas_avancadas', 'COMMON')
+        fechar('limite_contas', 'COMMON', limite=2)
+
+        usuario = criar_usuario('bloqueio_adequacao', plan='COMMON')
+        carteira = Account.objects.filter(user=usuario, type='WALLET').first()
+        Account.objects.create(user=usuario, name='Poupança', type='SAVINGS', balance='0.00')
+        categoria = Category.objects.filter(user=usuario, type='EXPENSE', is_active=True).first()
+
+        self.client.force_authenticate(user=usuario)
+        r_tx = self.client.post('/api/transactions/', {
+            'account': carteira.id,
+            'category': categoria.id,
+            'type': 'EXPENSE',
+            'amount': '10.00',
+            'date': date.today().isoformat(),
+            'description': 'Tentativa antes de adequar',
+        }, format='json')
+        self.assertEqual(r_tx.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(r_tx.data['code'], 'downgrade_required')
+
+    def test_transferencia_e_compra_parcelada_contam_uma_acao_no_limite_diario(self):
+        from datetime import date
+        from accounts.models import Account, CreditCard
+        from transactions.models import Category
+
+        liberacao_de_testes(False)
+        fechar('limite_transacoes_dia', 'COMMON', limite=3)
+        fechar('limite_parcelas', 'COMMON', limite=2)
+
+        usuario = criar_usuario('contagem_acoes', plan='COMMON')
+        carteira = Account.objects.filter(user=usuario, type='WALLET').first()
+        cc = Account.objects.create(user=usuario, name='Banco', type='CHECKING', balance='100.00')
+        cartao = CreditCard.objects.create(
+            user=usuario, name='Card', limit='1000.00', closing_day=10, due_day=20,
+        )
+        categoria = Category.objects.filter(user=usuario, type='EXPENSE', is_active=True).first()
+        hoje_iso = date.today().isoformat()
+
+        self.client.force_authenticate(user=usuario)
+        # 1ª ação: transferência (cria 2 registros, mas conta como 1 ação)
+        r1 = self.client.post('/api/transactions/transfer/', {
+            'account_from': cc.id,
+            'account_to': carteira.id,
+            'amount': '20.00',
+            'date': hoje_iso,
+            'description': 'Saque',
+        }, format='json')
+        self.assertEqual(r1.status_code, status.HTTP_201_CREATED)
+
+        # 2ª ação: compra parcelada 2x (cria 2 parcelas, mas conta como 1 ação)
+        r2 = self.client.post('/api/transactions/credit-card-expense/', {
+            'credit_card': cartao.id,
+            'category': categoria.id,
+            'amount': '100.00',
+            'date': hoje_iso,
+            'description': 'Compra 2x',
+            'installments': 2,
+        }, format='json')
+        self.assertEqual(r2.status_code, status.HTTP_201_CREATED)
+
+        # 3ª ação: despesa simples deve passar (total 3/3)
+        r3 = self.client.post('/api/transactions/', {
+            'account': carteira.id,
+            'category': categoria.id,
+            'type': 'EXPENSE',
+            'amount': '10.00',
+            'date': hoje_iso,
+            'description': 'Café',
+        }, format='json')
+        self.assertEqual(r3.status_code, status.HTTP_201_CREATED)
+
+        # 4ª ação: deve ser bloqueada (3/3 atingido)
+        r4 = self.client.post('/api/transactions/', {
+            'account': carteira.id,
+            'category': categoria.id,
+            'type': 'EXPENSE',
+            'amount': '10.00',
+            'date': hoje_iso,
+            'description': 'Excedente',
+        }, format='json')
+        self.assertEqual(r4.status_code, status.HTTP_403_FORBIDDEN)
