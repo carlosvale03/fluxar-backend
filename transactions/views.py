@@ -8,6 +8,7 @@ from .serializers import (
     TransactionSerializer, CategorySerializer, TagSerializer, ClasseDeDespesaSerializer,
     CLASSE_PADRAO_FIXA, LIMITE_DE_CLASSES, LIMITE_DE_CLASSES_ATINGIDO, NOME_DE_CLASSE_REPETIDO,
     TransferSerializer, CreditCardExpenseSerializer, VinculoSerializer,
+    BulkCreateTransactionsSerializer,
     TIPOS_DO_ENDPOINT, TIPO_NAO_ALTERAVEL,
 )
 from .filtros import filtrar_transacoes
@@ -301,6 +302,20 @@ class TransactionViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.
             TransactionSerializer(txs, many=True).data,
             status=status.HTTP_201_CREATED
         )
+
+    @action(detail=False, methods=['post'], url_path='bulk-create')
+    def bulk_create(self, request):
+        """
+        Cria até 100 lançamentos (EXPENSE, INCOME e CREDIT_CARD_EXPENSE) em uma
+        única transação atômica com validação em bloco e recálculo agrupado.
+        """
+        serializer = BulkCreateTransactionsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        resultado = TransactionService.bulk_create(
+            request.user,
+            serializer.validated_data['items'],
+        )
+        return Response(resultado, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['post', 'delete'], url_path='link')
     def link(self, request, pk=None):
