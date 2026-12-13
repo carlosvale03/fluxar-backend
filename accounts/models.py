@@ -9,6 +9,7 @@ class Account(models.Model):
         ('WALLET', 'Carteira'),
         ('INVESTMENT', 'Investimento'),
         ('PIGGY_BANK', 'Cofrinho'),
+        ('VOUCHER', 'Voucher'),
     ]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
