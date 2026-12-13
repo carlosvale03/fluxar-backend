@@ -1,13 +1,16 @@
 import uuid
 from datetime import date
+from decimal import Decimal
 from django.db import transaction
 from django.db.models import F, Q
 from rest_framework.exceptions import ValidationError
 
-from .models import Transaction, Category
-from accounts.faturas import alocar_parcelas, colocar, dividir_valor, obter_fatura
+from .models import Transaction, Category, data_no_relatorio
+from accounts.faturas import alocar_parcelas, colocar, dividir_valor, obter_fatura, recalcular_totais
 from accounts.models import Account, CreditCard
+from accounts.saldo import recalcular
 from core.fields import CONTA_NAO_ENCONTRADA
+from core.travas import LimiteDoPlano, acesso, conferir_limite, exigir_adequacao, exigir_recurso
 
 MESMA_CONTA = 'A conta de origem e a de destino devem ser diferentes.'
 COMPRA_EM_FATURA_PAGA = 'Estorne o pagamento da fatura antes de alterar esta compra.'
@@ -273,6 +276,209 @@ class TransactionService:
         `accounts/faturas.py` (FATURA-01 a FATURA-04, FATURA-07).
         """
         return obter_fatura(card, month, year)
+
+    MAX_BULK_ITEMS = 100
+
+    @staticmethod
+    @transaction.atomic
+    def bulk_create(user, items):
+        """
+        Cria até 100 lançamentos (EXPENSE, INCOME e CREDIT_CARD_EXPENSE) em uma
+        única transação atômica, validando contas, cartões e categorias em bloco
+        (`pk__in`) e recalculando saldos e faturas 1 vez por destino afetado.
+        """
+        if not items:
+            raise ValidationError({'detail': 'Envie pelo menos um lançamento.'})
+        if len(items) > TransactionService.MAX_BULK_ITEMS:
+            raise ValidationError({
+                'detail': f'O limite por envio é de {TransactionService.MAX_BULK_ITEMS} lançamentos.'
+            })
+
+        exigir_adequacao(user)
+        conferir_limite(user, 'limite_transacoes_dia', quantidade=len(items))
+
+        usa_cartao = any(item.get('type') == 'CREDIT_CARD_EXPENSE' for item in items)
+        if usa_cartao:
+            exigir_recurso(user, 'cartoes')
+
+        max_parcelas_lote = max(
+            (int(item.get('installments') or 1) for item in items if item.get('type') == 'CREDIT_CARD_EXPENSE'),
+            default=1,
+        )
+        if max_parcelas_lote > 1:
+            exigir_recurso(user, 'compras_parceladas')
+            limite_p = acesso(user).limite('limite_parcelas')
+            if limite_p is not None and max_parcelas_lote > limite_p:
+                raise LimiteDoPlano('limite_parcelas', limite_p)
+
+        account_ids = {str(item['account']) for item in items if item.get('account')}
+        card_ids = {str(item['credit_card']) for item in items if item.get('credit_card')}
+        category_ids = {str(item['category']) for item in items if item.get('category')}
+
+        contas_map = {
+            str(a.pk): a
+            for a in Account.objects.filter(user=user, is_active=True, pk__in=account_ids)
+        }
+        cartoes_map = {
+            str(c.pk): c
+            for c in CreditCard.objects.select_related('account').filter(
+                user=user, is_active=True, pk__in=card_ids
+            )
+        }
+        categorias_map = {
+            str(c.pk): c
+            for c in Category.objects.filter(user=user, is_active=True, pk__in=category_ids)
+        }
+
+        item_errors = {}
+        itens_validados = []
+
+        for idx, item in enumerate(items):
+            tipo = item.get('type')
+            descricao = (item.get('description') or '').strip()
+            valor = item.get('amount')
+            data_item = item.get('date')
+            cat_id = str(item.get('category')) if item.get('category') else None
+
+            if tipo not in ('EXPENSE', 'INCOME', 'CREDIT_CARD_EXPENSE'):
+                item_errors[str(idx)] = 'Tipo de lançamento inválido.'
+                continue
+            if len(descricao) < 3:
+                item_errors[str(idx)] = 'A descrição deve ter pelo menos 3 caracteres.'
+                continue
+            if valor is None or valor <= Decimal('0'):
+                item_errors[str(idx)] = 'O valor deve ser maior que zero.'
+                continue
+            if not isinstance(data_item, date):
+                item_errors[str(idx)] = 'Informe uma data válida.'
+                continue
+
+            categoria = categorias_map.get(cat_id) if cat_id else None
+            if categoria is None:
+                item_errors[str(idx)] = 'Categoria não encontrada.'
+                continue
+            tipo_cat_esperado = 'INCOME' if tipo == 'INCOME' else 'EXPENSE'
+            if categoria.type != tipo_cat_esperado:
+                item_errors[str(idx)] = 'A categoria não corresponde ao tipo do lançamento.'
+                continue
+
+            if tipo == 'CREDIT_CARD_EXPENSE':
+                card_id = str(item.get('credit_card')) if item.get('credit_card') else None
+                cartao = cartoes_map.get(card_id) if card_id else None
+                if cartao is None:
+                    item_errors[str(idx)] = 'Cartão não encontrado.'
+                    continue
+                if cartao.account_id is not None and not cartao.account.is_active:
+                    item_errors[str(idx)] = CONTA_NAO_ENCONTRADA
+                    continue
+                parcelas = int(item.get('installments') or 1)
+                if parcelas < 1 or parcelas > 99:
+                    item_errors[str(idx)] = 'O número de parcelas deve ficar entre 1 e 99.'
+                    continue
+                itens_validados.append({
+                    'tipo': tipo,
+                    'descricao': descricao,
+                    'valor': valor,
+                    'data': data_item,
+                    'categoria': categoria,
+                    'cartao': cartao,
+                    'parcelas': parcelas,
+                })
+            else:
+                acc_id = str(item.get('account')) if item.get('account') else None
+                conta = contas_map.get(acc_id) if acc_id else None
+                if conta is None:
+                    item_errors[str(idx)] = CONTA_NAO_ENCONTRADA
+                    continue
+                itens_validados.append({
+                    'tipo': tipo,
+                    'descricao': descricao,
+                    'valor': valor,
+                    'data': data_item,
+                    'categoria': categoria,
+                    'conta': conta,
+                })
+
+        if item_errors:
+            raise ValidationError({
+                'detail': 'Revise os lançamentos marcados com erro antes de salvar.',
+                'item_errors': item_errors,
+            })
+
+        principais = []
+        filhas = []
+        contas_afetadas = set()
+        faturas_afetadas = set()
+
+        for dado in itens_validados:
+            if dado['tipo'] == 'CREDIT_CARD_EXPENSE':
+                cartao = dado['cartao']
+                parcelas = dado['parcelas']
+                faturas = alocar_parcelas(cartao, dado['data'], parcelas)
+                valores = dividir_valor(dado['valor'], parcelas)
+                parcelado = parcelas > 1
+                raiz = None
+
+                for i, (fatura, val) in enumerate(zip(faturas, valores)):
+                    num_parcela = (i + 1) if parcelado else None
+                    desc = f"{dado['descricao']} ({i + 1}/{parcelas})" if parcelado else dado['descricao']
+                    tx = Transaction(
+                        user=user,
+                        type='CREDIT_CARD',
+                        status='PENDING',
+                        account=cartao.account,
+                        credit_card=cartao,
+                        invoice=fatura,
+                        date=fatura.due_date,
+                        purchase_date=dado['data'],
+                        amount=val,
+                        description=desc,
+                        category=dado['categoria'],
+                        is_installment=parcelado,
+                        installment_number=num_parcela,
+                        installment_total=parcelas if parcelado else None,
+                        parent_transaction=raiz,
+                        report_date=data_no_relatorio('CREDIT_CARD', fatura.due_date, dado['data'], num_parcela),
+                    )
+                    if i == 0:
+                        raiz = tx
+                        principais.append(tx)
+                    else:
+                        filhas.append(tx)
+                    faturas_afetadas.add(fatura.pk)
+
+                if cartao.account_id:
+                    contas_afetadas.add(cartao.account_id)
+            else:
+                conta = dado['conta']
+                tx = Transaction(
+                    user=user,
+                    type=dado['tipo'],
+                    status='COMPLETED',
+                    account=conta,
+                    amount=dado['valor'],
+                    date=dado['data'],
+                    description=dado['descricao'],
+                    category=dado['categoria'],
+                    report_date=data_no_relatorio(dado['tipo'], dado['data'], None, None),
+                )
+                principais.append(tx)
+                contas_afetadas.add(conta.pk)
+
+        if principais:
+            Transaction.objects.bulk_create(principais)
+        if filhas:
+            Transaction.objects.bulk_create(filhas)
+
+        if contas_afetadas:
+            recalcular(*contas_afetadas)
+        if faturas_afetadas:
+            recalcular_totais(*faturas_afetadas)
+
+        return {
+            'created_count': len(itens_validados),
+            'transactions_count': len(principais) + len(filhas),
+        }
 
 class CategoryService:
     @staticmethod
