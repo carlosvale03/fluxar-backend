@@ -8,6 +8,7 @@ from .serializers import (
     TransactionSerializer, CategorySerializer, TagSerializer, ClasseDeDespesaSerializer,
     CLASSE_PADRAO_FIXA, LIMITE_DE_CLASSES, LIMITE_DE_CLASSES_ATINGIDO, NOME_DE_CLASSE_REPETIDO,
     TransferSerializer, CreditCardExpenseSerializer, VinculoSerializer,
+    BulkCreateTransactionsSerializer,
     TIPOS_DO_ENDPOINT, TIPO_NAO_ALTERAVEL,
 )
 from .filtros import filtrar_transacoes
@@ -302,6 +303,20 @@ class TransactionViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.
             status=status.HTTP_201_CREATED
         )
 
+    @action(detail=False, methods=['post'], url_path='bulk-create')
+    def bulk_create(self, request):
+        """
+        Cria até 100 lançamentos (EXPENSE, INCOME e CREDIT_CARD_EXPENSE) em uma
+        única transação atômica com validação em bloco e recálculo agrupado.
+        """
+        serializer = BulkCreateTransactionsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        resultado = TransactionService.bulk_create(
+            request.user,
+            serializer.validated_data['items'],
+        )
+        return Response(resultado, status=status.HTTP_201_CREATED)
+
     @action(detail=True, methods=['post', 'delete'], url_path='link')
     def link(self, request, pk=None):
         """
@@ -422,3 +437,115 @@ class TransactionViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.
         recalcular(*contas, serie.account_id)
 
         return Response({'status': f'{updated_count} transações atualizadas.'})
+
+    @action(detail=False, methods=['post'], url_path='bulk-action')
+    def bulk_action(self, request):
+        """
+        Executa uma ação em lote (`set_category`, `confirm_pending` ou `delete`)
+        em até 100 transações do usuário de forma atômica.
+        """
+        acao = request.data.get('action')
+        ids_brutos = request.data.get('transaction_ids')
+
+        if acao not in ('set_category', 'confirm_pending', 'delete'):
+            raise ValidationError({'action': ['Ação inválida. Use set_category, confirm_pending ou delete.']})
+        if not isinstance(ids_brutos, list) or not ids_brutos:
+            raise ValidationError({'transaction_ids': ['Selecione pelo menos um lançamento.']})
+        if len(ids_brutos) > 100:
+            raise ValidationError({'transaction_ids': ['O limite por ação é de 100 lançamentos.']})
+
+        ids = []
+        vistos = set()
+        for item in ids_brutos:
+            txt = str(item or '').strip()
+            if txt and txt not in vistos:
+                vistos.add(txt)
+                ids.append(txt)
+
+        if not ids:
+            raise ValidationError({'transaction_ids': ['Selecione pelo menos um lançamento.']})
+
+        with transaction.atomic():
+            try:
+                transacoes = list(
+                    Transaction.objects.select_related('invoice', 'account')
+                    .filter(user=request.user, pk__in=ids)
+                )
+            except (ValueError, TypeError):
+                raise ValidationError({'transaction_ids': ['Um ou mais identificadores são inválidos.']})
+
+            if len(transacoes) != len(ids):
+                raise ValidationError({'detail': 'Um ou mais lançamentos não foram encontrados.'})
+            if _envolve_conta_excluida(transacoes):
+                return Response(DE_CONTA_EXCLUIDA, status=status.HTTP_400_BAD_REQUEST)
+            if em_fatura_paga(transacoes):
+                return Response({'detail': COMPRA_EM_FATURA_PAGA}, status=status.HTTP_400_BAD_REQUEST)
+
+            if acao == 'set_category':
+                cat_id = request.data.get('category_id')
+                categoria = get_owned_or_400(
+                    Category.objects.filter(is_active=True),
+                    request.user,
+                    cat_id,
+                    'category_id',
+                    CATEGORIA_NAO_ENCONTRADA,
+                )
+                for t in transacoes:
+                    if t.type in ('TRANSFER_OUT', 'TRANSFER_IN', 'INVOICE_PAYMENT'):
+                        raise ValidationError({
+                            'detail': 'Transferências e pagamentos de fatura não aceitam categoria.'
+                        })
+                    tipo_esperado = 'INCOME' if t.type == 'INCOME' else 'EXPENSE'
+                    if categoria.type != tipo_esperado:
+                        raise ValidationError({
+                            'detail': 'Alguns lançamentos selecionados são incompatíveis com o tipo desta categoria.'
+                        })
+                affected = Transaction.objects.filter(
+                    user=request.user, pk__in=[t.pk for t in transacoes]
+                ).update(category=categoria, categoria_sugerida=False)
+                return Response({'affected_count': affected}, status=status.HTTP_200_OK)
+
+            if acao == 'confirm_pending':
+                pendentes = [
+                    t for t in transacoes
+                    if t.status == 'PENDING' and t.type in ('EXPENSE', 'INCOME')
+                ]
+                if not pendentes:
+                    return Response({'affected_count': 0}, status=status.HTTP_200_OK)
+                pks = [t.pk for t in pendentes]
+                contas = {t.account_id for t in pendentes if t.account_id}
+                affected = Transaction.objects.filter(user=request.user, pk__in=pks).update(status='COMPLETED')
+                if contas:
+                    recalcular(*contas)
+                return Response({'affected_count': affected}, status=status.HTTP_200_OK)
+
+            # acao == 'delete'
+            pks_para_excluir = set()
+            transfer_ids = set()
+            for t in transacoes:
+                if t.type == 'CREDIT_CARD':
+                    grupo = list(grupo_da_compra(t))
+                    if em_fatura_paga(grupo):
+                        return Response({'detail': COMPRA_EM_FATURA_PAGA}, status=status.HTTP_400_BAD_REQUEST)
+                    if _envolve_conta_excluida(grupo):
+                        return Response(DE_CONTA_EXCLUIDA, status=status.HTTP_400_BAD_REQUEST)
+                    for item in grupo:
+                        pks_para_excluir.add(item.pk)
+                else:
+                    pks_para_excluir.add(t.pk)
+                    if t.transfer_id:
+                        transfer_ids.add(t.transfer_id)
+
+            if transfer_ids:
+                parceiras = list(
+                    Transaction.objects.filter(user=request.user, transfer_id__in=transfer_ids)
+                )
+                if _envolve_conta_excluida(parceiras):
+                    return Response(DE_CONTA_EXCLUIDA, status=status.HTTP_400_BAD_REQUEST)
+                for p in parceiras:
+                    pks_para_excluir.add(p.pk)
+
+            deleted_count, _ = Transaction.objects.filter(
+                user=request.user, pk__in=pks_para_excluir
+            ).delete()
+            return Response({'affected_count': deleted_count}, status=status.HTTP_200_OK)

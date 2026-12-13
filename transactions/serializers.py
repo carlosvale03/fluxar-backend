@@ -575,3 +575,41 @@ class CreditCardExpenseSerializer(serializers.Serializer):
         queryset=Tag.objects.all(), not_found_message=TAG_NAO_ENCONTRADA,
         many=True, required=False,
     )
+
+
+class BulkTransactionItemSerializer(serializers.Serializer):
+    type = serializers.ChoiceField(choices=['EXPENSE', 'INCOME', 'CREDIT_CARD_EXPENSE'])
+    description = serializers.CharField(max_length=255, allow_blank=True)
+    amount = serializers.DecimalField(max_digits=15, decimal_places=2)
+    date = serializers.DateField()
+    category = serializers.UUIDField()
+    account = serializers.UUIDField(required=False, allow_null=True)
+    credit_card = serializers.UUIDField(required=False, allow_null=True)
+    installments = serializers.IntegerField(required=False, default=1, min_value=1, max_value=99)
+
+
+class BulkCreateTransactionsSerializer(serializers.Serializer):
+    items = BulkTransactionItemSerializer(
+        many=True,
+        min_length=1,
+        max_length=TransactionService.MAX_BULK_ITEMS,
+    )
+
+
+class BulkTransactionItemSerializer(serializers.Serializer):
+    type = serializers.ChoiceField(choices=['EXPENSE', 'INCOME', 'CREDIT_CARD_EXPENSE'])
+    description = serializers.CharField(max_length=255, allow_blank=True)
+    amount = serializers.DecimalField(max_digits=15, decimal_places=2)
+    date = serializers.DateField()
+    category = serializers.UUIDField()
+    account = serializers.UUIDField(required=False, allow_null=True)
+    credit_card = serializers.UUIDField(required=False, allow_null=True)
+    installments = serializers.IntegerField(required=False, default=1, min_value=1, max_value=99)
+
+
+class BulkCreateTransactionsSerializer(serializers.Serializer):
+    items = BulkTransactionItemSerializer(
+        many=True,
+        min_length=1,
+        max_length=TransactionService.MAX_BULK_ITEMS,
+    )
