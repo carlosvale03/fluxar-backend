@@ -25,6 +25,9 @@ class BudgetViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.Model
     parametros_permitidos = frozenset({
         'month', 'year', 'category', 'start_month', 'start_year', 'end_month', 'end_year',
     })
+    parametros_por_acao = {
+        'suggestions': frozenset({'month', 'year'}),
+    }
 
     def get_queryset(self):
         # Mixin já filtra por user. 
