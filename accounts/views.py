@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models.functions import Coalesce
 from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
@@ -10,6 +11,7 @@ from .serializers import (
     CreditCardInvoiceSerializer, InvoicePaymentSerializer
 )
 from .faturas import resposta_do_pagamento
+from .saldo import recalcular
 from .services import AccountService, CreditCardService
 from core.datas import hoje
 from core.fields import CONTA_NAO_ENCONTRADA
@@ -18,7 +20,7 @@ from core.mixins import UserQuerySetMixin
 from core.travas import RecursoLiberado, conferir_limite, exigir_adequacao, validar_conta_no_plano
 from core.valores import ler_saldo
 from goals.models import Goal
-from transactions.models import Transaction
+from transactions.models import Transaction, data_no_relatorio
 from transactions.serializers import TransactionSerializer
 
 # Exclusão de conta (SALDO-32, SALDO-33, AD-003)
@@ -143,6 +145,84 @@ class AccountViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.Mode
         )
         conta.refresh_from_db()
         return Response(self.get_serializer(conta).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=['post'], url_path='bulk-adjust-balance')
+    def bulk_adjust_balance(self, request):
+        """
+        Ajusta o saldo de múltiplas contas ativas em uma única transação
+        atômica, criando lançamentos de ajuste de saldo e recalculando 1 vez.
+        """
+        adjustments = request.data.get('adjustments')
+        if not isinstance(adjustments, list) or not adjustments:
+            raise ValidationError({'detail': 'Envie pelo menos uma conta para ajustar.'})
+        if len(adjustments) > 50:
+            raise ValidationError({'detail': 'O limite por envio é de 50 contas.'})
+
+        itens = []
+        vistos = set()
+        for item in adjustments:
+            if not isinstance(item, dict):
+                raise ValidationError({'detail': 'Formato inválido na lista de ajustes.'})
+            acc_id = str(item.get('account_id') or '').strip()
+            if not acc_id:
+                raise ValidationError({'detail': CONTA_NAO_ENCONTRADA})
+            if acc_id in vistos:
+                raise ValidationError({'detail': 'Há contas repetidas na lista de ajustes.'})
+            vistos.add(acc_id)
+            novo_saldo = ler_saldo(item.get('new_balance'))
+            itens.append((acc_id, novo_saldo))
+
+        ids = [acc_id for acc_id, _ in itens]
+        data_hoje = hoje()
+
+        with transaction.atomic():
+            try:
+                contas = list(
+                    Account.objects.select_for_update()
+                    .filter(user=request.user, is_active=True, pk__in=ids)
+                    .order_by('pk')
+                )
+            except (ValueError, TypeError):
+                raise ValidationError({'detail': CONTA_NAO_ENCONTRADA})
+
+            contas_map = {str(c.pk): c for c in contas}
+            if len(contas_map) != len(ids):
+                raise ValidationError({'detail': CONTA_NAO_ENCONTRADA})
+
+            novas_transacoes = []
+            contas_ajustadas = []
+            for acc_id, novo_saldo in itens:
+                conta = contas_map[acc_id]
+                diferenca = novo_saldo - conta.balance
+                if diferenca == 0:
+                    continue
+                tipo = 'INCOME' if diferenca > 0 else 'EXPENSE'
+                novas_transacoes.append(
+                    Transaction(
+                        user=request.user,
+                        account=conta,
+                        type=tipo,
+                        amount=abs(diferenca),
+                        status='COMPLETED',
+                        date=data_hoje,
+                        description='Ajuste de saldo',
+                        is_balance_adjustment=True,
+                        report_date=data_no_relatorio(tipo, data_hoje, None, None),
+                    )
+                )
+                contas_ajustadas.append(conta.pk)
+
+            if novas_transacoes:
+                Transaction.objects.bulk_create(novas_transacoes)
+                recalcular(*contas_ajustadas)
+
+        return Response(
+            {
+                'adjusted_count': len(contas_ajustadas),
+                'unchanged_count': len(itens) - len(contas_ajustadas),
+            },
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class CreditCardViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.ModelViewSet):

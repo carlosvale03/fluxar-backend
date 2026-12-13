@@ -6,6 +6,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from core.datas import hoje
 from core.filtros import ParametrosConhecidosMixin
+from .action_center import construir_action_center
 from .services import ReportService
 from core.travas import RecursoLiberado
 from .models import FocusedMonitorItem
@@ -44,6 +45,7 @@ class ReportViewSet(ParametrosConhecidosMixin, viewsets.ViewSet):
         'monthly_comparison': frozenset({'months', 'month', 'year'}),
         'tag_insights': frozenset({'tag_id', 'months'}),
         'linked_expenses': frozenset({'month', 'year', 'period', 'days'}),
+        'action_center': frozenset(),
     }
 
     @action(detail=False, methods=['get'])
@@ -62,6 +64,10 @@ class ReportViewSet(ParametrosConhecidosMixin, viewsets.ViewSet):
             
         data = ReportService.get_dashboard_summary(request.user, month, year, period_days=days)
         return Response(data)
+
+    @action(detail=False, methods=['get'], url_path='action-center')
+    def action_center(self, request):
+        return Response(construir_action_center(request.user))
 
     @action(detail=False, methods=['get'], permission_classes=[permissions.IsAuthenticated, RecursoLiberado('calendario')])
     def calendar(self, request):
