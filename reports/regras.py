@@ -30,7 +30,7 @@ from transactions.models import Transaction
 ZERO = Decimal('0.00')
 
 # Partes do patrimônio por tipo de conta (REL-14, REL-15)
-DISPONIVEL = ('CHECKING', 'SAVINGS', 'WALLET')
+DISPONIVEL = ('CHECKING', 'SAVINGS', 'WALLET', 'VOUCHER')
 RESERVAS = ('PIGGY_BANK',)
 INVESTIMENTOS = ('INVESTMENT',)
 # Contas em que o dinheiro fica guardado (REL-20)
