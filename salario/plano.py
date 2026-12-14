@@ -265,8 +265,8 @@ def plano_em_json(usuario):
         'has_plan': bool(gestao and gestao.plano_salvo),
         'parts': [parte_em_json(parte) for parte in partes_do_plano(usuario, gestao)],
         'salary_categories': sorted(str(pk) for pk in categorias_de_salario(usuario, gestao)),
-        'plan_origin': (gestao.origem_do_plano or None) if gestao else None,
-        'pace': (gestao.ritmo or None) if gestao else None,
+        'plan_origin': gestao.origem_do_plano if gestao else '',
+        'pace': gestao.ritmo if gestao else '',
     }
 
 

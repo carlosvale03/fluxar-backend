@@ -558,7 +558,7 @@ def _mapear_categorias(potes, sinais):
             'name': cat.name,
             'icon': cat.icon,
             'color': cat.color,
-            'account': {'id': str(conta_cat.pk), 'name': conta_cat.name} if conta_cat else None,
+            'account': str(conta_cat.pk) if conta_cat else None,
         })
         mapa_direto[cat.pk] = (alvo, conta_cat.pk if conta_cat else None)
 
