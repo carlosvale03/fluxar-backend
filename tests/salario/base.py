@@ -16,6 +16,9 @@ from rest_framework.test import APITestCase
 from accounts.models import Account
 from api.models import User
 from goals.models import Goal
+from reports import regras
+from salario import padroes, planejamento
+from salario.models import CategoriaNaParte, GestaoDoSalario
 from transactions.models import Category, Transaction
 
 SENHA = 'senha-de-teste-123'
@@ -67,6 +70,41 @@ def receita(d, valor='3000.00', data=date(2026, 10, 5), categoria=None, status='
         category=categoria or d.salario, description=extra.pop('description', 'Salário'),
         amount=Decimal(valor), date=data, **extra,
     )
+
+
+def distribuir(usuario):
+    """
+    Aceita as sugestões de parte e põe as categorias sem sugestão "Fora dos
+    potes": o mapa que valia sem escolha gravada antes da AD-061.
+    """
+    planejamento.aceitar_sugestoes(usuario)
+    gestao = GestaoDoSalario.objects.get(user=usuario)
+    CategoriaNaParte.objects.bulk_create(
+        [CategoriaNaParte(gestao=gestao, categoria_id=c) for c in planejamento.sugestoes_de_parte(usuario)],
+    )
+
+
+def categoria(d, nome, mae=None, classe=None, tipo='EXPENSE', **extra):
+    """Uma categoria do usuário `d`, de despesa por padrão."""
+    return Category.objects.create(user=d.usuario, name=nome, type=tipo, parent=mae, classe=classe, **extra)
+
+
+def despesa(d, valor, data, categoria=None, status='COMPLETED', tipo='EXPENSE', **extra):
+    """Uma despesa do usuário `d` na conta corrente, com a `report_date` mantida pelo `save()`."""
+    return Transaction.objects.create(
+        user=d.usuario, type=tipo, status=status, account=d.conta, category=categoria,
+        description=extra.pop('description', 'Despesa'), amount=Decimal(valor), date=data, **extra,
+    )
+
+
+def media_de(d, categoria, valor):
+    """
+    Um gasto de `valor` em cada mês da janela da média do mês atual, para que
+    a média do mês da categoria seja `valor` (PMES-35, AD-063). A descrição
+    muda a cada mês para o gasto não virar um que se repete (AD-069).
+    """
+    for ano, mes in padroes.janela(*regras.mes_atual()):
+        despesa(d, valor, date(ano, mes, 10), categoria, description=f'Histórico {mes}')
 
 
 def parte(nome, regra, valor, destino=None, account=None, goal=None, reference=''):

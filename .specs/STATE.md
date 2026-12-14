@@ -458,16 +458,131 @@
 - **Date**: 2026-10-10
 - **Status**: active
 
+### AD-058
+- **Decision**: O plano do mês da Partilha tem dois estados. No rascunho, o previsto de cada categoria é calculado (ajuste do mês, ou o maior valor entre padrão e certos, mais os gastos planejados). Ao aplicar, as Rotas do mês são gravadas, e daí em diante a Rota (`Budget.amount_limit`) é o previsto: ajustar o previsto ou mudar os gastos planejados grava na Rota, e editar a Rota muda o plano.
+- **Reason**: o usuário decidiu que o previsto vira a Rota; com a Rota como fonte depois de aplicar, não há dois registros do mesmo número para sincronizar.
+- **Trade-off**: depois de aplicar, um certo novo não sobe o previsto sozinho; a interface avisa quando os certos passam do previsto.
+- **Scope**: planejamento-das-partes, orcamentos.
+- **Date**: 2026-11-01
+- **Status**: active
+
+### AD-059
+- **Decision**: Salvar o plano de divisão atualiza no lugar as partes enviadas com `id`, cria as sem `id` e exclui as que não vieram. Quando nenhuma parte antiga continua no plano, o mapa de categorias nas partes é apagado (troca de modelo); quando só algumas saem, as categorias delas ficam "Sem parte".
+- **Reason**: o mapa de categorias aponta para as partes, e o salvar antigo recriava todas, trocando os ids a cada gravação.
+- **Trade-off**: a interface precisa mandar o `id` das partes que vieram do plano salvo.
+- **Scope**: gestao-do-salario, planejamento-das-partes.
+- **Date**: 2026-11-01
+- **Status**: active
+
+### AD-060
+- **Decision**: O total do mês da Partilha é a soma das entradas que o usuário escolhe para aquele mês (`EntradaDoMes`, uma linha por transação de receita, com `OneToOne` na transação). Enquanto o mês não tem entradas confirmadas, vale a sugestão calculada; sem entradas nem sugestão, o valor esperado informado. A média do histórico deixa de ser total e vira dica. Substitui o total por categoria de salário no mês do calendário (PLANO-15 e PLANO-16).
+- **Reason**: o salário que cai no fim do mês paga o mês seguinte, e o usuário não conseguia corrigir um total calculado sozinho.
+- **Trade-off**: o usuário confirma as entradas todo mês (com sugestão pronta); cada receita conta para um mês só.
+- **Scope**: plano-do-mes-intuitivo, planejamento-das-partes, gestao-do-salario (base da prévia do plano).
+- **Date**: 2026-11-01
+- **Status**: active
+
+### AD-061
+- **Decision**: No mapa de categorias da Partilha, categoria sem linha gravada está "A distribuir" e não conta em nenhum pote; linha com parte nula é "Fora dos potes", escolhida pelo usuário. A sugestão inicial (PLANO-02, PLANO-03) só aparece como sugestão para aceitar.
+- **Reason**: "Medir antes de opinar": o pote só soma o que o usuário confirmou, e a escolha feita uma vez vale para todos os meses.
+- **Trade-off**: até aceitar as sugestões, os potes mostram previsto zero.
+- **Scope**: plano-do-mes-intuitivo, planejamento-das-partes.
+- **Date**: 2026-11-01
+- **Status**: active
+
+### AD-062
+- **Decision**: O aviso de excesso do pote no Plano do mês usa fundo tingido de alerta e ícone, sem listra lateral. É uma exceção à D-05 do `PRODUCT.md`, restrita a esse aviso.
+- **Reason**: PMES-34, aprovado na spec, a partir da avaliação de design que proíbe a listra lateral como acento.
+- **Trade-off**: o app passa a ter dois estilos de alerta até a D-05 ser revista.
+- **Scope**: plano-do-mes-intuitivo (frontend).
+- **Date**: 2026-11-01
+- **Status**: active
+
+### AD-063
+- **Decision**: O previsto de cada categoria no plano do mês é recalculado a cada mês: o ajuste do mês, quando existe, ou o maior valor entre a média dos 3 últimos meses completos anteriores ao mês planejado e os certos do mês, mais os gastos planejados. Não existe padrão de valor fixo salvo por categoria; `PadraoDeGasto`, `SugestaoRecusada` e as rotas de escrita deles saem. O botão "Usar R$ X de {mês}" grava como ajuste do mês o limite da Rota do mês anterior. Substitui PLANO-07 a PLANO-12 e a parte do PLANO-19 que usava o padrão.
+- **Reason**: decisão do usuário; um valor gravado uma vez ficava velho nos meses seguintes.
+- **Trade-off**: quem tem um gasto fixo que não está lançado como recorrência repete o ajuste ou usa o botão do mês passado.
+- **Scope**: plano-do-mes-intuitivo, planejamento-das-partes.
+- **Date**: 2026-11-01
+- **Status**: active
+
+### AD-064
+- **Decision**: A Partilha é um fluxo só, por mês: Plano → Entradas → Potes → Aplicação. A divisão do recebimento (transferências para as contas dos potes, descontando o que já saiu, AD-057) passa a ser a segunda ação da Aplicação, por entrada do mês, ao lado da aplicação nas Rotas. Qualquer entrada escolhida para o mês pode ser dividida, mesmo fora das categorias de salário. A página perde a seção "Salário recebido", o cartão "Seu plano" separado, a coluna lateral e o assistente da primeira vez. As specs `gestao-do-salario`, `planejamento-das-partes` e `plano-do-mes-intuitivo` saem e dão lugar a `.specs/features/partilha/fluxo.md`.
+- **Reason**: decisão do usuário: duas seções que dividiam o salário na mesma página, uma considerando o que já saiu e outra não, confundiam; e as três specs da página diziam coisas diferentes.
+- **Trade-off**: as regras detalhadas que estavam nas specs ficam só no código, nos testes e nestas decisões.
+- **Scope**: gestao-do-salario, planejamento-das-partes, plano-do-mes-intuitivo (página Partilha).
+- **Date**: 2026-11-02
+- **Status**: active
+
+### AD-065
+- **Decision**: Na divisão de uma entrada, cada saída da conta da entrada pode ser repartida entre vários potes, em valores cuja soma não passa do valor dela; o que não é repartido não é descontado. A saída continua descontada em no máximo uma divisão ativa. Numa transferência para outra conta do usuário, a revisão mostra, só como ajuda, as saídas dessa conta desde a transferência. A sugestão de pote usa o destino da transferência, a meta ou o mapa de categorias (AD-061) antes da classe.
+- **Reason**: decisão do usuário, entre seguir o dinheiro na outra conta (rastreio por lote) e repartir a saída: repartir não depende de adivinhar se um gasto na outra conta usou o dinheiro novo ou o antigo, e o total já fecha porque só a conta da entrada é lida.
+- **Trade-off**: quem transfere parte do salário e gasta em várias categorias na outra conta reparte a transferência à mão, com a lista de ajuda ao lado.
+- **Scope**: página Partilha (divisão da entrada).
+- **Date**: 2026-11-02
+- **Status**: active
+
+### AD-066
+- **Decision**: Na Partilha, cada pote tem uma ou mais contas (a primeira recebe as transferências; a mesma conta pode estar em mais de um pote, e quando a conta decide o pote vale o primeiro na ordem do plano) ou uma meta; cada entrada do mês tem destino "Dividir entre os potes" ou "Tudo para {pote}", lembrado para o mês seguinte pela categoria e conta da entrada; o valor de cada pote é a regra do plano sobre as entradas "Dividir" mais as entradas "Tudo para" ele; só as categorias que estão em potes viram Rota; a média de uma categoria deixa de fora o mês com gasto acima de 3 vezes a mediana dos três meses.
+- **Reason**: decisão do usuário: a gestão é montada uma vez e repetida todo mês; nem toda entrada é dividida (o vale fica em Necessidades); sugestão não é Rota; uma compra isolada não pode virar o previsto do mês.
+- **Trade-off**: o plano ganha as contas por pote e a entrada ganha um destino, com migração do destino único antigo para a primeira conta.
+- **Scope**: página Partilha.
+- **Date**: 2026-11-02
+- **Status**: active
+
+### AD-067
+- **Decision**: Uma divisão do salário ativa cujas transações geradas foram todas apagadas fora da Partilha é desfeita sozinha, depois do commit da exclusão: grava `desfeita_em` e libera as saídas descontadas, e a entrada volta a "A dividir". Com só parte delas apagada, a divisão continua, e o "já transferido" do pote conta só as transferências que existem. A migração `salario.0008` aplica a regra às divisões que já estavam assim.
+- **Reason**: o usuário apagou as transferências pelo Diário de Bordo, e a Partilha continuava mostrando a entrada como dividida e o dinheiro como transferido, sem conseguir desfazer.
+- **Trade-off**: uma exclusão de transação gerada dispara uma consulta a mais depois do commit.
+- **Scope**: página Partilha (divisão da entrada).
+- **Date**: 2026-11-02
+- **Status**: active
+
+### AD-068
+- **Decision**: Num pote com mais de uma conta, cada categoria tem a conta dela (`CategoriaNaParte.conta`, nula = a primeira conta do pote), lembrada para os meses seguintes. O que cabe em cada conta no mês é a soma do previsto das categorias dela; a primeira conta recebe o resto do valor do pote. Na divisão de uma entrada, a parte do pote completa primeiro as contas a mais (descontado o que já chegou nelas no mês) e o resto vai para a primeira conta; a divisão passa a ter um item por pote e conta.
+- **Reason**: decisão do usuário: o dinheiro de cada categoria precisa estar na conta de onde ela é paga (o supermercado sai do vale alimentação).
+- **Trade-off**: a divisão ganha um item por conta, e trocar a conta de uma categoria depois de dividir só vale para as próximas divisões.
+- **Scope**: página Partilha.
+- **Date**: 2026-11-02
+- **Status**: active
+
+### AD-069
+- **Decision**: A Partilha mostra o dinheiro comprometido do mês acima das etapas: os certos de cada categoria, os gastos que se repetem todo mês ainda não lançados e as despesas pendentes sem categoria, com a situação de cada um, o pote, as somas e o não comprometido (salário menos comprometido, `free`). Um gasto se repete quando aparece uma vez só por mês, com a mesma chave de descrição (sem parcela) e categoria principal, em pelo menos 2 dos 3 meses da média, incluindo o mais recente, com valor a até 10% do último. Ele entra nos certos da categoria (origem `repeat`), sai quando o mês já tem um lançamento da mesma chave e categoria, e "Não repete mais" grava `RepeticaoDispensada` até aparecer um gasto do grupo depois da dispensa.
+- **Reason**: pedido do usuário: a tela que ajuda a gerir o salário precisa avisar do dinheiro já comprometido (faturas, pendentes, gastos que se repetem em dia certo), para ninguém achar que tem o salário inteiro livre.
+- **Trade-off**: um gasto que muda de descrição de um mês para o outro não é reconhecido como lançado e pode contar duas vezes até o usuário marcar "Não repete mais".
+- **Scope**: página Partilha.
+- **Date**: 2026-11-02
+- **Status**: active
+
+### AD-070
+- **Decision**: O resumo do comprometido pode somar o dinheiro em conta: `GestaoDoSalario.mostrar_contas` liga ou desliga, e `contas_fora_da_soma` guarda as contas desmarcadas (a conta nova entra sozinha). A soma é o saldo das contas ativas marcadas menos o salário do mês que caiu nelas (as entradas do total efetivadas); ligado, o não comprometido é o salário mais essa soma, menos o a pagar e o que se repete, porque o já pago já saiu das contas.
+- **Reason**: pedido do usuário: ver o patrimônio, e não só o salário, para planejar os gastos esperados, escolhendo quais contas entram e sem poluir a tela com muitas contas.
+- **Trade-off**: o salário transferido para uma conta desmarcada ainda é descontado das marcadas, e a soma fica menor do que o dinheiro que está nelas.
+- **Scope**: página Partilha.
+- **Date**: 2026-11-02
+- **Status**: active
+
 ## Handoff
 
-- **Feature**: `importacao-completa` concluída, nos dois repositórios
-- **Phase / Task**: Execute concluído (T1 a T13) e verificado: `validation.md` com PASS, 52 de 52 ACs, sensor leve com 8 de 8 mutações mortas; o usuário testou a importação no navegador com a exportação do Mobills e confirmou o resultado
-- **Completed**: leitura de todas as abas, detecção de colunas por sinônimos, papel das abas, modelo Mobills e abas contidas; rodapé "Total", situações pendentes, entrada e saída, transferência em aba de receitas e despesas, correções e exclusões de linha; repetidos com os dois tipos; criação de contas com o saldo atual (AD-055) e limite de contas para N contas; rotas `POST /api/import/analise/` e `POST /api/import/`; assistente de planilha com arquivo, abas e colunas, contas, linhas e resultado; backend com 1500 testes e frontend com 508
-- **In-progress** (file:line): nenhum
-- **Deploy**: nenhuma migração; as rotas antigas de planilha continuam ativas
-- **Observações do verificador (ajustes sugeridos, não aplicados)**: o limite de 10.000 linhas conta as abas ignoradas (numa exportação do Mobills o limite real cai para cerca de 5.000 lançamentos); o arquivo de teste do Mobills tem rodapé "Total" na aba Transferências, que o arquivo real não tem; o saldo com pendente e transferência para conta vinculada só tem teste de unidade; o botão Importar fica habilitado quando as contas a criar passam do limite (a importação recusa com 403); sem as colunas de descrição e conta mapeadas, qualquer linha que comece com "Total" vira rodapé; a tela não avisa quando uma aba sem colunas de origem e destino é marcada como transferências
-- **Fora do escopo, anotado**: a exportação de aba única do app do Mobills não traz as transferências; aceitar vários arquivos na mesma importação; teste de desempenho da importação com margem curta sob carga
-- **Next step**: o usuário faz o push das duas branches `feat/importacao-completa` e abre os PRs para a `development`, começando pelo backend
+- **Feature**: Partilha em fluxo único (AD-064), por cima do `plano-do-mes-intuitivo`. O documento da página é `.specs/features/partilha/fluxo.md`; as specs antigas da Partilha saíram.
+- **Completed**:
+  - dinheiro comprometido acima das etapas (AD-069): certos, gastos que se repetem com "Não repete mais" e pendentes sem categoria, com a linha do tempo, o aviso de fora dos potes e o comprometido na barra de cada pote; migração `salario.0010`;
+  - dinheiro em conta no resumo (AD-070): interruptor, contas escolhidas numa janela com busca, sem o salário que caiu nelas; migração `salario.0011`;
+  - página em 4 etapas (Plano, Entradas, Potes, Aplicação), sem "Salário recebido", sem o cartão "Seu plano" separado, sem a coluna lateral e sem o assistente;
+  - a divisão por entrada foi para a Aplicação, ao lado das Rotas;
+  - qualquer entrada do mês pode ser dividida, e o plano informa a divisão de cada entrada;
+  - visual revisto com ui-ux-pro-max e impeccable;
+  - gates: frontend com 754 testes, tsc, lint sem erros novos e build; backend com os testes da Partilha tocados.
+- **Repartição das saídas (AD-065)**: cada saída da conta da entrada pode ser repartida entre potes, com a lista do que saiu da outra conta como ajuda numa transferência; migração `salario.0006_partilha_da_saida`, já aplicada no banco local; backend com 391 testes da Partilha e frontend com 256. A revisão foi aberta na tela com dados reais, sem gerar divisão.
+- **Contas por pote, destino das entradas, Rotas só de categorias em potes e mês atípico (AD-066)**: migração `salario.0007_contas_dos_potes_e_destinos`, já aplicada no banco local; backend com 437 testes da Partilha e frontend com 783 testes, tsc, lint sem erros novos e build. Conferido na tela: "Vai criar 5 Rotas", "Distribuir 19 categorias" como próxima ação, "Guardado em" e o já transferido por pote.
+- **Divisões sem transferências (AD-067) e conta de cada categoria (AD-068)**: migrações `salario.0008_desfaz_divisoes_sem_transacoes` e `salario.0009_conta_da_categoria`, já aplicadas no banco local; backend com 466 testes da Partilha e frontend com 293. Conferido na tela: o seletor "Conta" em cada categoria de Necessidades e uma linha por conta no pote, com quanto cabe nela.
+- **Conferido na tela** com a conta importada do Mobills: R$ 4.437,00, as duas entradas "A dividir", os potes com explicação e a Aplicação com "Vai criar 17 Rotas" e "Dividir" por entrada. Largura de celular conferida só pelo agente, numa página de teste.
+- **Pontos em aberto**:
+  - a média de Transporte (R$ 8.289) é puxada pela compra da moto em outubro; não há tratamento de gasto fora do padrão;
+  - o 6º pote repete a cor do 1º, porque só existem 5 cores de série.
+- **Deploy**: migrações `salario.0004_entradas_do_mes`, `salario.0005_remove_padroes_salvos` e `salario.0006_partilha_da_saida` `salario.0007_contas_dos_potes_e_destinos`, `salario.0008_desfaz_divisoes_sem_transacoes` e `salario.0009_conta_da_categoria`.
+- **Dependência**: as branches saem da `feat/planejamento-das-partes`, ainda não enviada; o PR dela entra primeiro.
+- **Next step**: o usuário faz o push das branches e abre os PRs para a `development`.
 - **Blockers**: nenhum
 - **Uncommitted files**: nenhum
-- **Branch**: feat/importacao-completa (backend e frontend)
+- **Branch**: feat/plano-do-mes-intuitivo (backend e frontend)

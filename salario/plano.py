@@ -1,17 +1,30 @@
 """
 O plano de divisão do usuário e as categorias de salário (SALARIO-04 a
 SALARIO-07, SALARIO-12 a SALARIO-14).
+
+Salvar o plano mantém os ids das partes enviadas com `id` (PLANO-05,
+PLANO-06, AD-059): o mapa de categorias nas partes aponta para elas.
+
+Cada pote tem a primeira conta, a do destino em conta, que recebe as
+transferências, e as contas a mais (`ContaDoPote`), que também guardam o
+dinheiro dele; uma conta pertence a um pote só (AD-066).
+
+Uma categoria de um pote com mais de uma conta pode ter a conta dela
+(`CategoriaNaParte.conta`, AD-068); tirar a conta do pote devolve a
+categoria para a primeira conta.
 """
 import logging
 
 from django.db import transaction
+from django.db.models import Prefetch
 
 from core.texto import normalizar
 from core.valores import dinheiro
 from goals.services import GoalService
 from transactions.models import Category
 
-from .models import CONTA, CONTA_DO_SALARIO, META, GestaoDoSalario, ParteDoPlano
+from .calculo import contas_do_pote
+from .models import CONTA, CONTA_DO_SALARIO, META, CategoriaNaParte, ContaDoPote, GestaoDoSalario, ParteDoPlano
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +65,29 @@ def partes_do_plano(usuario, gestao=None):
     gestao = gestao if gestao is not None else gestao_de(usuario)
     if gestao is None:
         return []
-    return list(gestao.partes.select_related('conta', 'meta', 'meta__account').order_by('ordem', 'pk'))
+    return list(
+        gestao.partes.select_related('conta', 'meta', 'meta__account')
+        .prefetch_related(Prefetch('contas_extras', queryset=ContaDoPote.objects.select_related('conta').order_by('pk')))
+        .order_by('ordem', 'pk')
+    )
+
+
+def dono_da_conta(partes, conta_id):
+    """O pote de `partes` que tem a conta, como primeira ou a mais, ou `None` (AD-066)."""
+    if conta_id is None:
+        return None
+    return next((parte for parte in partes if str(conta_id) in contas_do_pote(parte)), None)
+
+
+def contas_em_json(parte):
+    """`[{id, name, primary}]`: a primeira conta do pote e as contas a mais, na ordem (AD-066)."""
+    contas = []
+    if parte.tipo_de_destino == CONTA and parte.conta_id is not None:
+        contas.append({'id': str(parte.conta_id), 'name': parte.conta.name, 'primary': True})
+    contas += [
+        {'id': str(extra.conta_id), 'name': extra.conta.name, 'primary': False} for extra in parte.contas_extras.all()
+    ]
+    return contas
 
 
 def nome_do_destino(tipo, conta, meta):
@@ -69,20 +104,52 @@ def nome_do_destino(tipo, conta, meta):
 @transaction.atomic
 def salvar_plano(usuario, partes, categorias=None):
     """
-    Substitui as partes do plano pelas `partes`, na ordem da lista
-    (SALARIO-07, SALARIO-12), e, com `categorias`, as categorias de salário
-    (SALARIO-14). Cada parte é o `validated_data` do `PlanPartSerializer`.
+    Grava as `partes` do plano, na ordem da lista (SALARIO-07, SALARIO-12),
+    e, com `categorias`, as categorias de salário (SALARIO-14). Cada parte é
+    o `validated_data` do `PlanPartSerializer`.
+
+    A parte com o `id` de uma parte salva é atualizada no lugar; a sem `id`
+    é criada; as salvas que não vieram são excluídas, e as categorias delas
+    ficam "Fora dos potes" (PLANO-06). Quando nenhuma parte salva continua
+    (troca de modelo), o mapa de categorias é apagado, e as categorias voltam
+    para "A distribuir" com as sugestões do novo modelo (PLANO-05, AD-059,
+    AD-061).
     """
     gestao, _ = GestaoDoSalario.objects.select_for_update().get_or_create(user=usuario)
-    gestao.partes.all().delete()
-    ParteDoPlano.objects.bulk_create([
-        ParteDoPlano(
-            gestao=gestao, ordem=ordem, nome=parte['name'], tipo_de_regra=parte['rule_type'],
-            valor=parte['value'], tipo_de_destino=parte.get('destination_type'),
-            conta=parte.get('account'), meta=parte.get('goal'), referencia=parte.get('reference') or '',
-        )
-        for ordem, parte in enumerate(partes)
+    salvas = {p.pk: p for p in gestao.partes.all()}
+    mantidas, novas = [], []
+    for ordem, dados in enumerate(partes):
+        enviada = dados.get('id')
+        existente = salvas.get(enviada.pk) if enviada is not None else None
+        if existente is not None and existente not in mantidas:
+            mantidas.append(existente)
+        else:
+            existente = ParteDoPlano(gestao=gestao)
+            novas.append(existente)
+        existente.ordem = ordem
+        existente.nome = dados['name']
+        existente.tipo_de_regra = dados['rule_type']
+        existente.valor = dados['value']
+        existente.tipo_de_destino = dados.get('destination_type')
+        existente.conta = dados.get('account')
+        existente.meta = dados.get('goal')
+        existente.referencia = dados.get('reference') or ''
+
+    if salvas and not mantidas:
+        CategoriaNaParte.objects.filter(gestao=gestao).delete()
+    gestao.partes.exclude(pk__in=[p.pk for p in mantidas]).delete()
+    ParteDoPlano.objects.bulk_update(
+        mantidas, ['ordem', 'nome', 'tipo_de_regra', 'valor', 'tipo_de_destino', 'conta', 'meta', 'referencia'],
+    )
+    ParteDoPlano.objects.bulk_create(novas)
+    # As contas a mais são gravadas de novo a cada salvar, na ordem enviada (AD-066)
+    ContaDoPote.objects.filter(gestao=gestao).delete()
+    ContaDoPote.objects.bulk_create([
+        ContaDoPote(gestao=gestao, parte=parte, conta=conta)
+        for parte, dados in zip(_na_ordem(mantidas, novas), partes)
+        for conta in dados.get('extra_accounts') or []
     ])
+    devolver_a_primeira_conta(gestao)
     gestao.plano_salvo = True
     campos = ['plano_salvo', 'atualizada_em']
     if categorias is not None:
@@ -93,6 +160,42 @@ def salvar_plano(usuario, partes, categorias=None):
     # Só ids e quantidades (SALARIO-18, AD-019)
     logger.info('Plano do salário salvo usuario=%s partes=%s', usuario.pk, len(partes))
     return gestao
+
+
+def devolver_a_primeira_conta(gestao):
+    """
+    Limpa a conta das categorias cuja conta não é mais uma conta a mais do
+    pote delas: a categoria volta para a primeira conta (AD-068).
+    """
+    extras = set(ContaDoPote.objects.filter(gestao=gestao).values_list('parte_id', 'conta_id'))
+    soltas = [
+        pk for pk, parte_id, conta_id in CategoriaNaParte.objects.filter(gestao=gestao, conta__isnull=False)
+        .values_list('pk', 'parte_id', 'conta_id')
+        if (parte_id, conta_id) not in extras
+    ]
+    if soltas:
+        CategoriaNaParte.objects.filter(pk__in=soltas).update(conta=None)
+
+
+def conta_da_categoria(parte, conta_escolhida_id):
+    """
+    `{id, name}` da conta efetiva de uma categoria no pote (AD-068): a
+    escolhida, se ainda for uma conta a mais do pote, ou a primeira; o pote
+    sem contas dá `None`.
+    """
+    contas = contas_em_json(parte)
+    if not contas:
+        return None
+    escolhida = None
+    if conta_escolhida_id is not None:
+        escolhida = next((c for c in contas if not c['primary'] and c['id'] == str(conta_escolhida_id)), None)
+    conta = escolhida or contas[0]
+    return {'id': conta['id'], 'name': conta['name']}
+
+
+def _na_ordem(mantidas, novas):
+    """As partes gravadas na ordem do pedido, pela `ordem` de cada uma."""
+    return sorted(mantidas + novas, key=lambda parte: parte.ordem)
 
 
 @transaction.atomic
@@ -126,6 +229,9 @@ def parte_em_json(parte):
         'destination_name': nome_do_destino(parte.tipo_de_destino, parte.conta, parte.meta),
         'account': str(parte.conta_id) if parte.tipo_de_destino == CONTA and parte.conta_id else None,
         'goal': str(parte.meta_id) if meta is not None else None,
+        # As contas do pote, a primeira com `primary` (AD-066)
+        'accounts': contas_em_json(parte),
+        'extra_accounts': [str(extra.conta_id) for extra in parte.contas_extras.all()],
         'reference': parte.referencia,
         # Quanto a meta pede por mês para chegar na data-alvo (SALARIO-55)
         'goal_monthly_needed': mensal,

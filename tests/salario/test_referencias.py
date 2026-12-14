@@ -1,5 +1,6 @@
 """
-Referências do mês e histórico (SALARIO-52, SALARIO-53, SALARIO-56).
+Referências do mês e histórico (SALARIO-52, SALARIO-53, SALARIO-56) e o
+salário do mês (PMES-50, PMES-51).
 
 Hoje é 10/10/2026 em Brasília: o mês atual é outubro, e os 3 últimos meses
 completos são julho, agosto e setembro.
@@ -9,6 +10,7 @@ from decimal import Decimal
 
 from accounts.faturas import obter_fatura
 from accounts.models import CreditCard
+from salario import entradas
 from transactions.models import Category, ClasseDeDespesa, RecurringTransaction, Transaction
 
 from .base import URL_REFERENCIAS, SalarioTestCase, hoje_em, receita
@@ -150,3 +152,34 @@ class HistoricoTests(ReferenciasTestCase):
             self.classe(historico, 'Viagens'),
             {'class_id': str(viagens.pk), 'class_name': 'Viagens', 'reference': '', 'average': '400.00'},
         )
+
+
+class SalarioDoMesTests(SalarioTestCase):
+    """Hoje é 01/11/2026: a Bolsa IC e o Vale alimentação de 30/10 pagam novembro."""
+
+    def setUp(self):
+        super().setUp()
+        self.bolsa = receita(self.a, '4000.00', date(2026, 10, 30), description='Bolsa IC')
+        self.vale = receita(self.a, '437.00', date(2026, 10, 30), description='Vale alimentação')
+
+    def referencias(self):
+        with hoje_em(2026, 11, 1):
+            resposta = self.client.get(URL_REFERENCIAS)
+        self.assertEqual(resposta.status_code, 200, resposta.data)
+        return resposta.data
+
+    # PMES-50 ---------------------------------------------------------------
+
+    def test_com_as_entradas_de_novembro_confirmadas_traz_o_total_do_mes(self):
+        with hoje_em(2026, 11, 1):
+            entradas.confirmar(self.a.usuario, 2026, 11, [self.bolsa, self.vale])
+
+        self.assertEqual(self.referencias()['month_salary'], {'year': 2026, 'month': 11, 'amount': '4437.00'})
+
+    # PMES-51 ---------------------------------------------------------------
+
+    def test_so_com_sugestao_vem_nulo(self):
+        corpo = self.referencias()
+
+        self.assertIsNone(corpo['month_salary'])
+        self.assertEqual(entradas.total(self.a.usuario, 2026, 11)[1], 'sugestao')

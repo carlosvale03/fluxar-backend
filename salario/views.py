@@ -1,10 +1,12 @@
 """
 Rotas da gestão do salário, todas travadas pelo recurso `gestao_do_salario`
-(SALARIO-16, PERM-15).
+(SALARIO-16, PERM-15). As do planejamento das partes exigem também o recurso
+`orcamentos`, porque o plano do mês vira as Rotas (PLANO-31).
 """
 import uuid
 from types import SimpleNamespace
 
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import permissions, status
 from rest_framework.exceptions import ValidationError
@@ -14,18 +16,21 @@ from rest_framework.views import APIView
 from core.filtros import ParametrosConhecidosMixin
 from core.travas import RecursoLiberado
 from core.valores import dinheiro
+from reports import regras
 
-from . import divisao, plano
+from . import divisao, entradas, padroes, planejamento, plano
 from .calculo import dividir
-from .models import DivisaoDoSalario
+from .models import CategoriaNaParte, DivisaoDoSalario, GastoPlanejado
 from .modelos import MODELOS, REGRA_DOS_MODELOS
 from .referencias import referencias
 from .serializers import (
-    DivisionCreateSerializer, DivisionPreviewSerializer, PlanSerializer, SalaryCategoriesSerializer,
-    SimulateSerializer, conferir_soma,
+    SEM_PLANO_DE_DIVISAO, CategoryPartSerializer, DivisionCreateSerializer, DivisionPreviewSerializer,
+    ForecastSerializer, IncomeDestinationSerializer, MonthIncomesSerializer, MonthPlanSerializer, MonthQuerySerializer, MonthSerializer, PlannedExpenseSerializer,
+    MonthAccountsSerializer, PlanSerializer, RepeatSerializer, SalaryCategoriesSerializer, SimulateSerializer, conferir_mes, conferir_soma,
 )
 
 PERMISSOES = [permissions.IsAuthenticated, RecursoLiberado('gestao_do_salario')]
+PERMISSOES_DO_PLANEJAMENTO = PERMISSOES + [RecursoLiberado('orcamentos')]
 SO_DESFAZIVEIS = 'Use undoable=true: só as divisões que ainda podem ser desfeitas são listadas.'
 
 
@@ -228,3 +233,254 @@ class SalaryDivisionUndoView(APIView):
     def post(self, request, pk):
         registro = divisao.desfazer(request.user, pk)
         return Response(divisao.divisao_em_json(registro))
+
+
+def mes_da_consulta(request):
+    """`(ano, mes)` de `?year=&month=`; sem eles, o mês atual."""
+    serializer = MonthQuerySerializer(data=request.query_params)
+    serializer.is_valid(raise_exception=True)
+    ano, mes = regras.mes_atual()
+    return serializer.validated_data.get('year', ano), serializer.validated_data.get('month', mes)
+
+
+class SpendingPatternsView(ParametrosConhecidosMixin, APIView):
+    """
+    `GET /salary/spending-patterns/?year=&month=`: a média de cada categoria
+    no mês planejado, com os meses que a formam e o pote, só para consulta
+    (PMES-54). Gravar, excluir e recusar padrão não existem mais (PMES-55).
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+    parametros_permitidos = frozenset({'year', 'month'})
+
+    def get(self, request):
+        return Response(padroes.consulta(request.user, *mes_da_consulta(request)))
+
+
+class CategoryPartsView(APIView):
+    """
+    `PUT /salary/category-parts/`: grava a parte de uma categoria com
+    `{category, part}`, `part` nulo para "Fora dos potes"; a escolha vale
+    para todos os meses (PLANO-04, PMES-20). O `account` opcional é a conta
+    da categoria no pote (AD-068): uma das contas dele, ou nulo para a
+    primeira; fora do pote, 400. Sem `account`, mudar de pote zera a conta.
+    Devolve a escolha gravada; o plano do mês recalculado vem do
+    `GET /salary/month-plan/`.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def put(self, request):
+        dados = validar(CategoryPartSerializer, request)
+        parte = dados['part']
+        extra = {'conta': dados['account']} if 'account' in dados else {}
+        planejamento.mover(request.user, dados['category'], parte, **extra)
+        gravada = CategoriaNaParte.objects.get(gestao__user=request.user, categoria=dados['category'])
+        return Response({
+            'category': str(dados['category'].pk), 'part': str(parte.pk) if parte else None,
+            'account': str(gravada.conta_id) if gravada.conta_id else None,
+        })
+
+
+class CategoryPartsAcceptSuggestionsView(APIView):
+    """
+    `POST /salary/category-parts/accept-suggestions/`: grava o pote sugerido
+    de todas as categorias "A distribuir" que têm sugestão e devolve
+    `{accepted}`, quantas foram gravadas (PMES-18). Chamar de novo grava zero.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def post(self, request):
+        return Response({'accepted': planejamento.aceitar_sugestoes(request.user)})
+
+
+class MonthPlanWizardView(APIView):
+    """
+    `POST /salary/month-plan/wizard/`: conclui o assistente da primeira vez,
+    em "Fazer depois" ou no último passo, e devolve `{first_time: false}`
+    (PMES-44, PMES-45).
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def post(self, request):
+        planejamento.concluir_assistente(request.user)
+        return Response({'first_time': False})
+
+
+class MonthPlanView(ParametrosConhecidosMixin, APIView):
+    """
+    `GET /salary/month-plan/?year=&month=`: o plano de qualquer mês, por
+    padrão o atual (PLANO-14 a PLANO-25, PLANO-32 a PLANO-34).
+
+    `PUT /salary/month-plan/`: grava o valor esperado do mês com `{year,
+    month, expected_amount}` (PLANO-17), só no mês atual e no seguinte
+    (PLANO-25). Devolve o plano do mês, como o `GET`.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+    parametros_permitidos = frozenset({'year', 'month'})
+
+    def get(self, request):
+        serializer = MonthQuerySerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        ano, mes = regras.mes_atual()
+        ano = serializer.validated_data.get('year', ano)
+        mes = serializer.validated_data.get('month', mes)
+        return Response(planejamento.montar(request.user, ano, mes))
+
+    def put(self, request):
+        dados = validar(MonthPlanSerializer, request)
+        conferir_mes(dados, planejamento.meses_planejaveis())
+        planejamento.informar_valor_esperado(request.user, dados['year'], dados['month'], dados['expected_amount'])
+        return Response(planejamento.montar(request.user, dados['year'], dados['month']))
+
+
+class MonthPlanIncomesView(ParametrosConhecidosMixin, APIView):
+    """
+    `GET /salary/month-plan/incomes/?year=&month=`: a janela do mês e as
+    receitas dela com `selected`, `suggested` e `used_in`, por padrão do mês
+    atual (PMES-01, PMES-04 a PMES-06).
+
+    `PUT /salary/month-plan/incomes/`: confirma as entradas do mês com
+    `{year, month, transactions, destinations?}` (PMES-03), só no mês atual
+    e no seguinte (PMES-14). A receita que já conta em outro mês recebe 400
+    (PMES-04). `destinations` é `{id da receita: id do pote | null}`; a
+    entrada fora dele fica com o destino que tinha ou com a sugestão
+    (AD-066). Devolve o plano do mês, como o `GET /salary/month-plan/`.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+    parametros_permitidos = frozenset({'year', 'month'})
+
+    def get(self, request):
+        serializer = MonthQuerySerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        ano, mes = regras.mes_atual()
+        ano = serializer.validated_data.get('year', ano)
+        mes = serializer.validated_data.get('month', mes)
+        inicio, fim = entradas.janela(ano, mes)
+        return Response({
+            'window': {'start': inicio.isoformat(), 'end': fim.isoformat()},
+            'incomes': entradas.listagem(request.user, ano, mes),
+        })
+
+    def put(self, request):
+        dados = mes_planejavel(request, MonthIncomesSerializer)
+        entradas.confirmar(
+            request.user, dados['year'], dados['month'], dados['transactions'], dados['destinations'],
+        )
+        return Response(planejamento.montar(request.user, dados['year'], dados['month']))
+
+
+class MonthPlanIncomeDestinationView(APIView):
+    """
+    `PUT /salary/month-plan/incomes/<id>/destination/`: troca o destino de
+    uma entrada do mês com `{year, month, part}`, `part` nulo para "Dividir
+    entre os potes" (AD-066), só no mês atual e no seguinte (PLANO-25). A
+    receita que não é entrada do mês recebe 404. Devolve o plano do mês.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def put(self, request, transaction_id):
+        dados = mes_planejavel(request, IncomeDestinationSerializer)
+        if not entradas.trocar_destino(request.user, dados['year'], dados['month'], transaction_id, dados['part']):
+            raise Http404
+        return Response(planejamento.montar(request.user, dados['year'], dados['month']))
+
+
+def mes_planejavel(request, classe):
+    """Os dados validados de uma escrita no plano do mês, só no atual e no seguinte (PLANO-25)."""
+    dados = validar(classe, request)
+    conferir_mes(dados, planejamento.meses_planejaveis())
+    return dados
+
+
+class MonthPlanForecastView(APIView):
+    """
+    `PUT /salary/month-plan/forecast/`: grava o previsto de uma categoria com
+    `{year, month, category, value}` só naquele mês, sem mudar a média dos
+    meses seguintes (PLANO-24, PMES-39); no plano aplicado, grava o limite da Rota, e zero exclui a
+    Rota (AD-058, PLANO-30). Devolve o plano do mês.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def put(self, request):
+        dados = mes_planejavel(request, ForecastSerializer)
+        planejamento.ajustar(request.user, dados['year'], dados['month'], dados['category'], dados['value'])
+        return Response(planejamento.montar(request.user, dados['year'], dados['month']))
+
+
+class MonthPlanApplyView(APIView):
+    """
+    `POST /salary/month-plan/apply/`: grava as Rotas do mês com `{year,
+    month}` (PLANO-26 a PLANO-28, PLANO-30). Aplicar de novo deixa as Rotas
+    iguais. Sem plano de divisão salvo, 400. Devolve o plano do mês, aplicado.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def post(self, request):
+        dados = mes_planejavel(request, MonthSerializer)
+        gestao = plano.gestao_de(request.user)
+        if gestao is None or not gestao.plano_salvo:
+            raise ValidationError({'detail': SEM_PLANO_DE_DIVISAO})
+        planejamento.aplicar(request.user, dados['year'], dados['month'])
+        return Response(planejamento.montar(request.user, dados['year'], dados['month']))
+
+
+class MonthPlanPlannedView(APIView):
+    """
+    `POST /salary/month-plan/planned/`: inclui um gasto só daquele mês com
+    `{year, month, description, category, value}` (PLANO-35, PLANO-36).
+    Devolve 201 com o plano do mês.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def post(self, request):
+        dados = mes_planejavel(request, PlannedExpenseSerializer)
+        planejamento.incluir_planejado(
+            request.user, dados['year'], dados['month'], dados['category'], dados['description'], dados['value'],
+        )
+        return Response(
+            planejamento.montar(request.user, dados['year'], dados['month']), status=status.HTTP_201_CREATED,
+        )
+
+
+class MonthPlanPlannedDetailView(APIView):
+    """
+    `DELETE /salary/month-plan/planned/<id>/`: exclui o gasto planejado e o
+    tira do previsto e, no aplicado, da Rota (PLANO-37). O de outro usuário
+    recebe 404 (AD-010). Devolve o plano do mês do gasto.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def delete(self, request, pk):
+        gasto = get_object_or_404(GastoPlanejado, pk=pk, plano__gestao__user=request.user)
+        ano, mes = gasto.plano.ano, gasto.plano.mes
+        conferir_mes({'year': ano, 'month': mes}, planejamento.meses_planejaveis())
+        planejamento.excluir_planejado(request.user, gasto)
+        return Response(planejamento.montar(request.user, ano, mes))
+
+
+class MonthPlanRepeatView(APIView):
+    """
+    `POST /salary/month-plan/repeats/`: marca um gasto que se repete como
+    "Não repete mais" com `{year, month, key, category, repeats: false}`, ou
+    desfaz com `repeats: true` (AD-069). Devolve o plano do mês.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def post(self, request):
+        dados = mes_planejavel(request, RepeatSerializer)
+        planejamento.dispensar_repeticao(request.user, dados['key'], dados['category'], dados['repeats'])
+        return Response(planejamento.montar(request.user, dados['year'], dados['month']))
+
+
+class MonthPlanAccountsView(APIView):
+    """
+    `PUT /salary/month-plan/accounts/`: liga ou desliga o dinheiro em conta
+    no comprometido e, com `accounts`, grava as contas que entram na soma,
+    com `{year, month, show, accounts?}` (AD-070). Vale para todos os meses.
+    Devolve o plano do mês.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def put(self, request):
+        dados = validar(MonthAccountsSerializer, request)
+        planejamento.escolher_contas(request.user, dados['show'], dados.get('accounts'))
+        return Response(planejamento.montar(request.user, dados['year'], dados['month']))

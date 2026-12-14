@@ -13,4 +13,26 @@ urlpatterns = [
     path('salary/divisions/', views.SalaryDivisionsView.as_view(), name='salary-divisions'),
     path('salary/divisions/<uuid:pk>/', views.SalaryDivisionDetailView.as_view(), name='salary-division-detail'),
     path('salary/divisions/<uuid:pk>/undo/', views.SalaryDivisionUndoView.as_view(), name='salary-division-undo'),
+    path('salary/spending-patterns/', views.SpendingPatternsView.as_view(), name='salary-spending-patterns'),
+    path('salary/category-parts/', views.CategoryPartsView.as_view(), name='salary-category-parts'),
+    path(
+        'salary/category-parts/accept-suggestions/', views.CategoryPartsAcceptSuggestionsView.as_view(),
+        name='salary-category-parts-accept-suggestions',
+    ),
+    path('salary/month-plan/', views.MonthPlanView.as_view(), name='salary-month-plan'),
+    path('salary/month-plan/wizard/', views.MonthPlanWizardView.as_view(), name='salary-month-plan-wizard'),
+    path('salary/month-plan/incomes/', views.MonthPlanIncomesView.as_view(), name='salary-month-plan-incomes'),
+    path(
+        'salary/month-plan/incomes/<uuid:transaction_id>/destination/', views.MonthPlanIncomeDestinationView.as_view(),
+        name='salary-month-plan-income-destination',
+    ),
+    path('salary/month-plan/forecast/', views.MonthPlanForecastView.as_view(), name='salary-month-plan-forecast'),
+    path('salary/month-plan/apply/', views.MonthPlanApplyView.as_view(), name='salary-month-plan-apply'),
+    path('salary/month-plan/accounts/', views.MonthPlanAccountsView.as_view(), name='salary-month-plan-accounts'),
+    path('salary/month-plan/repeats/', views.MonthPlanRepeatView.as_view(), name='salary-month-plan-repeats'),
+    path('salary/month-plan/planned/', views.MonthPlanPlannedView.as_view(), name='salary-month-plan-planned'),
+    path(
+        'salary/month-plan/planned/<uuid:pk>/', views.MonthPlanPlannedDetailView.as_view(),
+        name='salary-month-plan-planned-detail',
+    ),
 ]

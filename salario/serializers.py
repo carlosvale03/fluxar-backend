@@ -16,14 +16,16 @@ from rest_framework import serializers
 
 from accounts.models import Account
 from core.fields import (
-    CATEGORIA_NAO_ENCONTRADA, CONTA_NAO_ENCONTRADA, META_NAO_ENCONTRADA, RECEBIMENTO_NAO_ENCONTRADO,
+    CATEGORIA_NAO_ENCONTRADA, CONTA_NAO_ENCONTRADA, META_NAO_ENCONTRADA, PARTE_NAO_ENCONTRADA,
+    RECEBIMENTO_NAO_ENCONTRADO, TRANSACAO_NAO_ENCONTRADA,
     OwnedPrimaryKeyRelatedField,
 )
 from core.valores import CENTAVO, validar_valor_positivo
 from goals.models import Goal
 from transactions.models import Category, Transaction
 
-from .models import CONTA, CONTA_DO_SALARIO, DISPENSAVEL, ESSENCIAL, FIXO, META, PERCENTUAL
+from .calculo import contas_do_pote
+from .models import CONTA, CONTA_DO_SALARIO, DISPENSAVEL, ESSENCIAL, FIXO, META, PERCENTUAL, ParteDoPlano
 
 DESTINO_INDISPONIVEL = 'Escolha uma conta ativa ou uma meta ativa.'
 SOMA_ACIMA_DE_100 = 'A soma dos percentuais passa de 100%.'
@@ -31,6 +33,19 @@ VALOR_FIXO_MINIMO = 'O valor fixo deve ser de pelo menos R$ 0,01.'
 PERCENTUAL_FORA_DO_INTERVALO = 'O percentual deve ficar entre 0,01% e 100%.'
 CAMPO_OBRIGATORIO = 'Este campo é obrigatório.'
 CEM = Decimal('100')
+# Previsto e valor esperado do mês (PLANO-10)
+VALOR_FORA_DO_INTERVALO = 'Informe um valor entre zero e R$ 9.999.999.999,99.'
+VALOR_MAXIMO = Decimal('9999999999.99')
+# Escrita no plano de um mês fora do atual e do seguinte (PLANO-25)
+MES_NAO_PLANEJAVEL = 'Só o mês atual e o seguinte podem ser planejados.'
+SEM_PLANO_DE_DIVISAO = 'Salve um plano de divisão para planejar as partes.'
+# Contas do pote (AD-066)
+CONTA_REPETIDA = 'A conta {conta} aparece duas vezes no pote.'
+CONTAS_SEM_A_PRIMEIRA = 'Escolha a conta que recebe as transferências antes das outras contas do pote.'
+# Conta da categoria no pote (AD-068)
+CONTA_FORA_DO_POTE = 'Escolha uma das contas do pote.'
+# Destino das entradas do mês (AD-066)
+ENTRADA_FORA_DA_ESCOLHA = 'O destino é de uma entrada que não está entre as escolhidas.'
 
 
 def conta_disponivel(conta):
@@ -52,7 +67,15 @@ def meta_do_cofrinho(conta):
 
 
 class PlanPartSerializer(serializers.Serializer):
-    """Uma parte do plano: nome, regra e destino (SALARIO-04, SALARIO-05)."""
+    """
+    Uma parte do plano: nome, regra e destino (SALARIO-04, SALARIO-05). O `id`
+    opcional é o de uma parte do plano salvo do próprio usuário, que é
+    atualizada no lugar (PLANO-05, AD-059).
+    """
+    id = OwnedPrimaryKeyRelatedField(
+        queryset=ParteDoPlano.objects.all(), owner_field='gestao__user', not_found_message=PARTE_NAO_ENCONTRADA,
+        allow_null=True, required=False, default=None,
+    )
     name = serializers.CharField(max_length=60)
     rule_type = serializers.ChoiceField(choices=[FIXO, PERCENTUAL])
     value = serializers.DecimalField(max_digits=12, decimal_places=2)
@@ -70,6 +93,11 @@ class PlanPartSerializer(serializers.Serializer):
     )
     reference = serializers.ChoiceField(
         choices=[ESSENCIAL, DISPENSAVEL, ''], allow_blank=True, required=False, default='',
+    )
+    # As outras contas do pote, além da primeira em `account` (AD-066)
+    extra_accounts = OwnedPrimaryKeyRelatedField(
+        many=True, queryset=Account.objects.all(), not_found_message=CONTA_NAO_ENCONTRADA,
+        required=False, default=list,
     )
 
     def validate(self, dados):
@@ -98,9 +126,31 @@ class PlanPartSerializer(serializers.Serializer):
                 erros['goal'] = [DESTINO_INDISPONIVEL]
         else:
             dados['account'] = dados['goal'] = None
+        extras = dados.get('extra_accounts') or []
+        if extras and 'account' not in erros:
+            erro_das_extras = self._conferir_extras(dados.get('destination_type'), dados.get('account'), extras)
+            if erro_das_extras:
+                erros['extra_accounts'] = [erro_das_extras]
         if erros:
             raise serializers.ValidationError(erros)
         return dados
+
+    @staticmethod
+    def _conferir_extras(destino, primeira, extras):
+        """
+        As contas a mais só valem com a primeira conta escolhida, ativas e sem
+        repetir no pote (AD-066). Devolve a mensagem do primeiro erro.
+        """
+        if destino != CONTA:
+            return CONTAS_SEM_A_PRIMEIRA
+        vistas = {primeira.pk}
+        for conta in extras:
+            if not conta_disponivel(conta):
+                return DESTINO_INDISPONIVEL
+            if conta.pk in vistas:
+                return CONTA_REPETIDA.format(conta=conta.name)
+            vistas.add(conta.pk)
+        return None
 
 
 def soma_dos_percentuais(partes):
@@ -123,7 +173,6 @@ class PlanSerializer(serializers.Serializer):
     )
 
 
-
 class SalaryCategoriesSerializer(serializers.Serializer):
     """Só as categorias de salário, sem o plano (SALARIO-14)."""
     salary_categories = OwnedPrimaryKeyRelatedField(
@@ -144,12 +193,13 @@ class AdjustmentsField(serializers.DictField):
 
 class OutflowsField(serializers.DictField):
     """
-    `{id da saída: id da parte | null}` (SALARIO-66). Os ids são conferidos
-    contra a lista de saídas e o plano em `salario.saidas.escolhidas`, para
-    que um id malformado receba a mesma mensagem de um inexistente
-    (SALARIO-69).
+    `{id da saída: id da parte | null | [{"part": id da parte, "amount":
+    "400.00"}]}` (SALARIO-66, AD-065). Os ids, os valores e a soma da
+    repartição são conferidos contra a lista de saídas e o plano em
+    `salario.saidas.escolhidas`, para que um id malformado receba a mesma
+    mensagem de um inexistente (SALARIO-69).
     """
-    child = serializers.CharField(allow_null=True, allow_blank=True)
+    child = serializers.JSONField(allow_null=True)
 
 
 class DivisionPreviewSerializer(serializers.Serializer):
@@ -171,3 +221,156 @@ class DivisionCreateSerializer(DivisionPreviewSerializer):
     expected_total = serializers.DecimalField(
         max_digits=12, decimal_places=2, required=False, allow_null=True, default=None,
     )
+
+
+def campo_de_valor_do_plano(**kwargs):
+    """
+    Valor de zero a R$ 9.999.999.999,99 com duas casas: o negativo e o que
+    passa do limite recebem a mesma mensagem no campo (PLANO-10).
+    """
+    mensagens = {chave: VALOR_FORA_DO_INTERVALO for chave in ('min_value', 'max_value', 'max_digits', 'max_whole_digits')}
+    return serializers.DecimalField(
+        max_digits=20, decimal_places=2, min_value=Decimal('0'), max_value=VALOR_MAXIMO,
+        error_messages=mensagens, **kwargs,
+    )
+
+
+def campo_de_categoria_do_plano():
+    """Uma categoria principal de despesa ativa do usuário (AD-010)."""
+    return OwnedPrimaryKeyRelatedField(
+        queryset=Category.objects.filter(type='EXPENSE', is_active=True, parent__isnull=True),
+        not_found_message=CATEGORIA_NAO_ENCONTRADA,
+    )
+
+
+class CategoryPartSerializer(serializers.Serializer):
+    """
+    A parte de uma categoria principal de despesa ativa; `part` nulo é "Sem
+    parte" (PLANO-04). Categoria e parte só do usuário (AD-010).
+    """
+    category = campo_de_categoria_do_plano()
+    part = OwnedPrimaryKeyRelatedField(
+        queryset=ParteDoPlano.objects.all(), owner_field='gestao__user', not_found_message=PARTE_NAO_ENCONTRADA,
+        allow_null=True,
+    )
+    # A conta da categoria no pote (AD-068): opcional; nula é a primeira conta
+    account = OwnedPrimaryKeyRelatedField(
+        queryset=Account.objects.all(), owner_field='user', not_found_message=CONTA_NAO_ENCONTRADA,
+        allow_null=True, required=False,
+    )
+
+    def validate(self, attrs):
+        conta = attrs.get('account')
+        if conta is not None:
+            parte = attrs.get('part')
+            contas = contas_do_pote(parte) if parte is not None else []
+            if str(conta.pk) not in contas:
+                raise serializers.ValidationError({'account': [CONTA_FORA_DO_POTE]})
+        return attrs
+
+
+class MonthSerializer(serializers.Serializer):
+    """O mês de um plano: `year` e `month` (PLANO-25)."""
+    year = serializers.IntegerField(min_value=2000, max_value=9999)
+    month = serializers.IntegerField(min_value=1, max_value=12)
+
+
+class MonthQuerySerializer(MonthSerializer):
+    """O mês lido pelo `GET`; sem ele, vale o mês atual."""
+    year = serializers.IntegerField(min_value=2000, max_value=9999, required=False)
+    month = serializers.IntegerField(min_value=1, max_value=12, required=False)
+
+
+class MonthPlanSerializer(MonthSerializer):
+    """O valor esperado do mês, usado como total sem salário nem histórico (PLANO-17); nulo apaga."""
+    expected_amount = campo_de_valor_do_plano(allow_null=True)
+
+
+class MonthIncomesSerializer(MonthSerializer):
+    """
+    As entradas escolhidas para o mês (PMES-03): só receitas do usuário, sem
+    ajuste de saldo; as demais recebem a mensagem de inexistente (AD-010).
+    Lista vazia apaga a escolha (Edge Cases).
+    """
+    transactions = OwnedPrimaryKeyRelatedField(
+        many=True, queryset=Transaction.objects.filter(type='INCOME', is_balance_adjustment=False),
+        not_found_message=TRANSACAO_NAO_ENCONTRADA,
+    )
+    # `{id da receita: id do pote | null}`; null é "Dividir entre os potes" (AD-066)
+    destinations = serializers.DictField(
+        child=serializers.JSONField(allow_null=True), required=False, default=dict,
+    )
+
+    def validate(self, dados):
+        """
+        Cada destino é de uma das receitas enviadas e aponta para um pote do
+        plano do usuário ou é nulo (AD-066, AD-010). Devolve em
+        `destinations` `{id da receita: ParteDoPlano | None}`.
+        """
+        enviadas = {str(t.pk) for t in dados['transactions']}
+        usuario = self.context['request'].user
+        potes = {str(p.pk): p for p in ParteDoPlano.objects.filter(gestao__user=usuario)}
+        destinos = {}
+        for chave, valor in dados.get('destinations', {}).items():
+            if str(chave) not in enviadas:
+                raise serializers.ValidationError({'destinations': [ENTRADA_FORA_DA_ESCOLHA]})
+            if valor in (None, ''):
+                destinos[str(chave)] = None
+            elif isinstance(valor, (str, int)) and not isinstance(valor, bool) and str(valor) in potes:
+                destinos[str(chave)] = potes[str(valor)]
+            else:
+                raise serializers.ValidationError({'destinations': [PARTE_NAO_ENCONTRADA]})
+        dados['destinations'] = destinos
+        return dados
+
+
+class IncomeDestinationSerializer(MonthSerializer):
+    """O destino de uma entrada do mês: um pote do usuário ou nulo, "Dividir entre os potes" (AD-066)."""
+    part = OwnedPrimaryKeyRelatedField(
+        queryset=ParteDoPlano.objects.all(), owner_field='gestao__user', not_found_message=PARTE_NAO_ENCONTRADA,
+        allow_null=True,
+    )
+
+
+class ForecastSerializer(MonthSerializer):
+    """O previsto de uma categoria só naquele mês (PLANO-24); no aplicado, o limite da Rota (AD-058)."""
+    category = campo_de_categoria_do_plano()
+    value = campo_de_valor_do_plano()
+
+
+class PlannedExpenseSerializer(MonthSerializer):
+    """Um gasto que só acontece naquele mês: descrição, categoria e valor maior que zero (PLANO-35, PLANO-36)."""
+    description = serializers.CharField(max_length=120, error_messages={'blank': CAMPO_OBRIGATORIO})
+    category = campo_de_categoria_do_plano()
+    value = serializers.DecimalField(max_digits=12, decimal_places=2, validators=[validar_valor_positivo])
+
+
+class RepeatSerializer(MonthSerializer):
+    """
+    "Não repete mais" de um gasto que se repete (AD-069): a chave dele, a
+    categoria principal e `repeats` (falso dispensa; verdadeiro desfaz).
+    """
+    key = serializers.CharField(max_length=255, error_messages={'blank': CAMPO_OBRIGATORIO})
+    category = campo_de_categoria_do_plano()
+    repeats = serializers.BooleanField()
+
+
+class MonthAccountsSerializer(MonthSerializer):
+    """
+    O dinheiro em conta no comprometido (AD-070): `show` liga ou desliga a
+    soma; `accounts`, quando vem, são as contas ativas do usuário que entram
+    nela (AD-010).
+    """
+    show = serializers.BooleanField()
+    accounts = serializers.ListField(
+        child=OwnedPrimaryKeyRelatedField(
+            queryset=Account.objects.filter(is_active=True), not_found_message=CONTA_NAO_ENCONTRADA,
+        ),
+        required=False,
+    )
+
+
+def conferir_mes(dados, planejaveis):
+    """Recusa com 400 `{detail}` a escrita num mês que não é o atual nem o seguinte (PLANO-25)."""
+    if (dados['year'], dados['month']) not in planejaveis:
+        raise serializers.ValidationError({'detail': MES_NAO_PLANEJAVEL})
