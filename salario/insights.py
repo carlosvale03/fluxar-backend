@@ -328,7 +328,7 @@ def _coletar_candidatos(usuario, gestao=None, partes=None):
                         f"(-{queda_pct}%). Recalibrar os potes agora protege suas contas essenciais."
                     ),
                     'cta_label': 'Proteger essenciais',
-                    'supports_scope': True,
+                    'supports_scope': False,
                     'preview': preview,
                     '_type': 'income_drop',
                     '_target_key': chave,
@@ -371,7 +371,7 @@ def _coletar_candidatos(usuario, gestao=None, partes=None):
                         f"{pote_b.nome} sobrou {reais(sobra_b)} em média. Quer recalibrar sem mudar seu total?"
                     ),
                     'cta_label': 'Recalibrar potes',
-                    'supports_scope': True,
+                    'supports_scope': False,
                     'preview': [
                         {
                             'part_id': str(pote_a.pk),
@@ -436,7 +436,7 @@ def _coletar_candidatos(usuario, gestao=None, partes=None):
                 f"Ajustar +{delta_int}% tirando de {doador.nome} deixa o plano realista."
             ),
             'cta_label': 'Ajustar limite do pote',
-            'supports_scope': True,
+            'supports_scope': False,
             'preview': [
                 {
                     'part_id': str(pote_a.pk),
@@ -714,7 +714,7 @@ def _coletar_candidatos(usuario, gestao=None, partes=None):
                     f"Mover {delta_int}% para {receptor.nome} acelera seus objetivos sem apertar sua rotina."
                 ),
                 'cta_label': f'Mover {delta_int}% para {receptor.nome}',
-                'supports_scope': True,
+                'supports_scope': False,
                 'preview': [
                     {
                         'part_id': str(pote_b.pk),
@@ -773,7 +773,7 @@ def _coletar_candidatos(usuario, gestao=None, partes=None):
                         f"Que tal direcionar metade desse ganho (+{delta_int}%) para {receptor.nome} sem perder conforto?"
                     ),
                     'cta_label': f'Aumentar {receptor.nome} em +{delta_int}%',
-                    'supports_scope': True,
+                    'supports_scope': False,
                     'preview': [
                         {
                             'part_id': str(receptor.pk),

@@ -11,8 +11,11 @@ from datetime import date
 from decimal import Decimal
 
 from accounts.models import Account
+from api.models import TravaDePlano
+from core import travas
 from goals.models import Goal
 from salario.models import CategoriaNaParte, GestaoDoSalario, ORIGEM_SOB_MEDIDA, ParteDoPlano
+from tests.permissoes.base import fechar, liberacao_de_testes
 from transactions.models import Category, ClasseDeDespesa, RecurringTransaction, Transaction
 
 from .base import SalarioTestCase, despesa, hoje_em, receita
@@ -176,6 +179,40 @@ class SmartPlanHistoricoEAplicacaoTests(SalarioTestCase):
         app = self.client.post(URL_APPLY, {'pace': 'equilibrado'}, format='json')
         self.assertEqual(app.status_code, 200, app.data)
         self.assertTrue(app.data['plan']['has_plan'])
+
+    def test_multiplas_metas_com_primeira_conta_inativa_nao_falha_no_apply(self):
+        # Reprodução do bug #122: metas_dest[0] com conta inativa e metas_dest[1] com cofrinho ativo
+        conta_inativa = Account.objects.create(
+            user=self.a.usuario, name='Cofrinho Inativo', type='PIGGY_BANK', is_active=False,
+        )
+        self.a.viagem.account = conta_inativa
+        self.a.viagem.target_date = date(2027, 1, 10)
+        self.a.viagem.save(update_fields=['account', 'target_date'])
+        cofrinho_ativo = Account.objects.create(user=self.a.usuario, name='Cofrinho Ativo', type='PIGGY_BANK')
+        Goal.objects.create(
+            user=self.a.usuario, name='Intercâmbio', target_amount=Decimal('8000.00'),
+            account=cofrinho_ativo, target_date=date(2027, 6, 10),
+        )
+        prev = self.client.post(URL_PREVIEW, {'pace': 'equilibrado'}, format='json')
+        self.assertEqual(prev.status_code, 200, prev.data)
+        pote_destinos = next(p for p in prev.data['parts'] if p['role'] == 'goals')
+        self.assertIsNone(pote_destinos['destination_type'])
+        self.assertIsNone(pote_destinos['account'])
+
+        app = self.client.post(URL_APPLY, {'pace': 'equilibrado'}, format='json')
+        self.assertEqual(app.status_code, 200, app.data)
+
+    def test_smart_plan_apply_nao_vaza_month_plan_quando_orcamentos_travado(self):
+        liberacao_de_testes(False)
+        fechar('orcamentos')
+        try:
+            resp = self.client.post(URL_APPLY, {'pace': 'equilibrado', 'year': 2026, 'month': 11}, format='json')
+        finally:
+            TravaDePlano.objects.all().delete()
+            travas.invalidar()
+        self.assertEqual(resp.status_code, 200, resp.data)
+        self.assertIn('plan', resp.data)
+        self.assertNotIn('month_plan', resp.data)
 
     def test_recorrencias_ativas_separam_contas_fixas_de_dia_a_dia(self):
         RecurringTransaction.objects.create(

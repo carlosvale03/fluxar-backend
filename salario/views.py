@@ -15,7 +15,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.filtros import ParametrosConhecidosMixin
-from core.travas import RecursoLiberado
+from core.travas import RecursoLiberado, acesso
 from core.valores import dinheiro
 from reports import regras
 
@@ -331,40 +331,6 @@ class CategoryPartsBulkView(APIView):
         return Response(corpo)
 
 
-class SalaryInsightsView(APIView):
-    """`GET /salary/insights/`: sugestões de recalibração aprendidas pelo motor contínuo."""
-    permission_classes = PERMISSOES_DO_PLANEJAMENTO
-
-    def get(self, request):
-        return Response(insights.listar_insights(request.user))
-
-
-class SalaryInsightApplyView(APIView):
-    """
-    `POST /salary/insights/apply/`: aplica uma sugestão de recalibração em 1 clique,
-    recalculada server-side preservando os IDs das partes e o mapa de categorias.
-    """
-    permission_classes = PERMISSOES_DO_PLANEJAMENTO
-
-    def post(self, request):
-        dados = validar(InsightApplySerializer, request)
-        corpo = insights.aplicar_insight(request.user, dados['insight_id'], scope=dados['scope'])
-        if 'year' in dados and 'month' in dados:
-            mp = planejamento.montar(request.user, dados['year'], dados['month'])
-            mp['insights'] = corpo['insights']
-            corpo['month_plan'] = mp
-        return Response(corpo)
-
-
-class SalaryInsightDismissView(APIView):
-    """`POST /salary/insights/dismiss/`: dispensa uma sugestão com cooldown de 60 dias."""
-    permission_classes = PERMISSOES_DO_PLANEJAMENTO
-
-    def post(self, request):
-        dados = validar(InsightDismissSerializer, request)
-        return Response(insights.dispensar_insight(request.user, dados['insight_id']))
-
-
 class CategoryPartsAcceptSuggestionsView(APIView):
     """
     `POST /salary/category-parts/accept-suggestions/`: grava o pote sugerido
@@ -640,7 +606,9 @@ class SmartPlanApplyView(APIView):
             request=request,
         )
         if 'year' in dados and 'month' in dados:
-            corpo['month_plan'] = planejamento.montar(request.user, dados['year'], dados['month'])
+            decisao = acesso(request.user)
+            if decisao.livre or decisao.recurso_liberado('orcamentos'):
+                corpo['month_plan'] = planejamento.montar(request.user, dados['year'], dados['month'])
         return Response(corpo)
 
 

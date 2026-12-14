@@ -758,13 +758,16 @@ def _construir_potes(cenario, e_alvo, d_alvo, futuro, sinais, e_base, d_base, so
                     )
                 potes_futuro.append(info_pote('goals', g.name, pct, dest_t, conta_g, meta_g, [], '', motivo_g))
             else:
-                # Múltiplas metas ou cold-start com prioridade em metas
-                cofrinhos_unicos = {
-                    m['goal'].account_id for m in metas_dest if m['goal'].account_id and m['goal'].account.is_active
-                }
+                # Múltiplas metas ou cold-start com prioridade em metas: só vincula
+                # conta compartilhada se TODAS as metas ativas apontarem para o mesmo
+                # cofrinho ativo (evita conta inativa e evita SALARIO-76 de meta única).
                 conta_g = None
-                if len(cofrinhos_unicos) == 1:
-                    conta_g = metas_dest[0]['goal'].account
+                if len(metas_dest) >= 2 and all(m['can_link'] for m in metas_dest):
+                    cofrinhos_unicos = {m['goal'].account_id for m in metas_dest}
+                    if len(cofrinhos_unicos) == 1:
+                        candidata = metas_dest[0]['goal'].account
+                        if meta_do_cofrinho(candidata) is None:
+                            conta_g = candidata
                 dest_t = CONTA if conta_g else None
                 n_metas = len(metas_dest)
                 if n_metas > 1:

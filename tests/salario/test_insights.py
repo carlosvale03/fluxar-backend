@@ -108,7 +108,7 @@ class InsightsGatilhosECooldownTests(SalarioTestCase):
         top = resp.data['top_insight']
         self.assertIsNotNone(top)
         self.assertEqual(top['type'], 'rebalance_pair')
-        self.assertTrue(top['supports_scope'])
+        self.assertFalse(top['supports_scope'])
         self.assertNotIn('—', top['description'])
 
         app = self.client.post(
