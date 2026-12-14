@@ -19,9 +19,9 @@ _override_de_testes = None
 
 def _aplicar_ambiente_de_testes():
     """
-    Aplica o aceite padrão dos termos e configurações rápidas de teste
-    (hasher MD5 e cache em memória) de modo idempotente no processo principal
-    e nos workers paralelos.
+    Aplica o aceite padrão dos termos e hasher MD5 nos testes de modo
+    idempotente no processo principal e nos workers paralelos, preservando o
+    DatabaseCache para participar do rollback de cada TestCase.
     """
     global _create_user_original, _override_de_testes
 
@@ -38,7 +38,6 @@ def _aplicar_ambiente_de_testes():
     if _override_de_testes is None:
         override = override_settings(
             PASSWORD_HASHERS=['django.contrib.auth.hashers.MD5PasswordHasher'],
-            CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}},
         )
         override.enable()
         _override_de_testes = override
