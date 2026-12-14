@@ -25,7 +25,10 @@ from goals.models import Goal
 from transactions.models import Category, Transaction
 
 from .calculo import contas_do_pote
-from .models import CONTA, CONTA_DO_SALARIO, DISPENSAVEL, ESSENCIAL, FIXO, META, PERCENTUAL, ParteDoPlano
+from .models import (
+    CONTA, CONTA_DO_SALARIO, DISPENSAVEL, ESSENCIAL, FIXO, META, ORIGEM_MODELO, ORIGEM_PERSONALIZADO,
+    ORIGEM_SOB_MEDIDA, PERCENTUAL, RITMO_ACELERADO, RITMO_CONFORTAVEL, RITMO_EQUILIBRADO, ParteDoPlano,
+)
 
 DESTINO_INDISPONIVEL = 'Escolha uma conta ativa ou uma meta ativa.'
 SOMA_ACIMA_DE_100 = 'A soma dos percentuais passa de 100%.'
@@ -170,6 +173,14 @@ class PlanSerializer(serializers.Serializer):
     salary_categories = OwnedPrimaryKeyRelatedField(
         many=True, queryset=Category.objects.filter(type='INCOME', is_active=True),
         not_found_message=CATEGORIA_NAO_ENCONTRADA, required=False,
+    )
+    plan_origin = serializers.ChoiceField(
+        choices=[ORIGEM_SOB_MEDIDA, ORIGEM_MODELO, ORIGEM_PERSONALIZADO, ''],
+        allow_null=True, allow_blank=True, required=False,
+    )
+    pace = serializers.ChoiceField(
+        choices=[RITMO_CONFORTAVEL, RITMO_EQUILIBRADO, RITMO_ACELERADO, ''],
+        allow_null=True, allow_blank=True, required=False,
     )
 
 

@@ -99,7 +99,13 @@ class SalaryPlanView(APIView):
     def put(self, request):
         dados = validar(PlanSerializer, request)
         conferir_soma(dados['parts'])
-        plano.salvar_plano(request.user, dados['parts'], dados.get('salary_categories'))
+        origem = dados.get('plan_origin')
+        ritmo = dados.get('pace')
+        plano.salvar_plano(
+            request.user, dados['parts'], dados.get('salary_categories'),
+            origem='' if 'plan_origin' in dados and origem is None else origem,
+            ritmo='' if 'pace' in dados and ritmo is None else ritmo,
+        )
         return Response(plano.plano_em_json(request.user))
 
 
