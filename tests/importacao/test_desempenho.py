@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.conf import settings
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, tag
 
 from accounts.models import Account
 from accounts.saldo import calcular
@@ -24,6 +24,7 @@ from .base import MAPEAMENTO, URL_PLANILHA, ImportacaoTestCase, arquivo_csv
 LIMITE_DE_SEGUNDOS = 30
 
 
+@tag('desempenho')
 class DesempenhoTests(ImportacaoTestCase):
 
     def test_dez_mil_linhas_em_ate_30_segundos(self):
