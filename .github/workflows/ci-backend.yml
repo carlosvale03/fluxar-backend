@@ -71,7 +71,7 @@ jobs:
         cache: 'pip'
 
     - name: Install Dependencies
-      run: pip install -r requirements.txt
+      run: pip install -r requirements.txt tblib
 
     - name: Check for Syntax Errors
       run: python -m compileall -q .
