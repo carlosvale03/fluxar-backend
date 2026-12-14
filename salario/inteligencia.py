@@ -61,6 +61,10 @@ TERMOS_FIXAS = (
     'saude', 'plano', 'educacao', 'escola', 'faculdade', 'seguro', 'telefone', 'celular',
     'transporte', 'assinatura', 'mensalidade', 'academia', 'imposto',
 )
+TERMOS_CONTA_ESPECIFICA = (
+    'meta', 'xmeta', 'fatura', 'saude', 'transporte', 'viagem', 'casamento',
+    'moto', 'carro', 'casa', 'gado', 'despesa', 'pagamento', 'coletiva',
+)
 
 # Equivalência mensal de recorrências
 FATOR_RECORRENCIA = {
@@ -227,7 +231,7 @@ def coletar_sinais(usuario, monthly_income=None):
             categoria_nome=Coalesce('category__parent__name', 'category__name'),
         )
         .values(
-            'id', 'amount', 'description', 'report_date',
+            'id', 'type', 'amount', 'description', 'report_date',
             'categoria_principal', 'categoria_nome',
             'account__type', 'recurring_source_id', 'is_installment',
         )
@@ -239,6 +243,7 @@ def coletar_sinais(usuario, monthly_income=None):
             continue
         desp_txs.append({
             'id': tx['id'],
+            'type': tx['type'],
             'amount': tx['amount'] or ZERO,
             'description': tx['description'],
             'date': tx['report_date'],
@@ -258,6 +263,8 @@ def coletar_sinais(usuario, monthly_income=None):
     desp_mes_total = {m: ZERO for m in meses_6}
     desp_mes_dinheiro = {m: ZERO for m in meses_6}
     desp_mes_voucher = {m: ZERO for m in meses_6}
+    cartao_parcelas_mes = {m: ZERO for m in meses_6}
+    meses_ativos_por_cat = {}
     for tx in res_desp['limpas']:
         m_key = tx['month_key']
         val = tx['amount']
@@ -265,12 +272,15 @@ def coletar_sinais(usuario, monthly_income=None):
         desp_mes_total[m_key] += val
         if cat_id is not None:
             desp_cat_mes_total[(cat_id, m_key)] = desp_cat_mes_total.get((cat_id, m_key), ZERO) + val
+            meses_ativos_por_cat.setdefault(cat_id, set()).add(m_key)
         if tx['account_type'] == 'VOUCHER':
             desp_mes_voucher[m_key] += val
         else:
             desp_mes_dinheiro[m_key] += val
             if cat_id is not None:
                 desp_cat_mes_dinheiro[(cat_id, m_key)] = desp_cat_mes_dinheiro.get((cat_id, m_key), ZERO) + val
+            if tx['type'] == 'CREDIT_CARD' or tx['is_installment']:
+                cartao_parcelas_mes[m_key] += val
 
     # Meses completos na janela de 6 meses (receita limpa > 0 e despesa limpa > 0)
     meses_completos = [m for m in meses_6 if rec_dinheiro_por_mes[m] > ZERO and desp_mes_total[m] > ZERO]
@@ -347,27 +357,51 @@ def coletar_sinais(usuario, monthly_income=None):
         emergency_reserve_months = 0.0
 
     # Categorias sem classe: se tem recorrência ativa ou nome fixo -> essencial, senão -> dispensável
+    categorias_repetidas = set()
+    compromissos_fixos_mensal = ZERO
+    min_rep = max(2, len(meses_base) - 1) if len(meses_base) >= 3 else 2
+    meses_base_set = set(meses_base)
+
     for cat in categorias:
-        if referencia_da_classe(classes.get(cat.pk)) == '':
-            m_din = cat_medias_dinheiro.get(cat.pk, ZERO)
+        ref = referencia_da_classe(classes.get(cat.pk))
+        m_din = cat_medias_dinheiro.get(cat.pk, ZERO)
+        em_meses = len(meses_ativos_por_cat.get(cat.pk, set()) & meses_base_set)
+        if meses_base and em_meses >= min_rep:
+            categorias_repetidas.add(cat.pk)
+        if ref == '':
             if cat.pk in recorrente_por_cat or _contem_termo(cat.name, TERMOS_FIXAS):
                 essencial_media_dinheiro += m_din
+                ref_efetiva = ESSENCIAL
             else:
                 dispensavel_media_dinheiro += m_din
+                ref_efetiva = DISPENSAVEL
+        else:
+            ref_efetiva = ref
+
+        if cat.pk in recorrente_por_cat or (
+            cat.pk in categorias_repetidas and (ref_efetiva == ESSENCIAL or _contem_termo(cat.name, TERMOS_FIXAS))
+        ):
+            compromissos_fixos_mensal += max(recorrente_por_cat.get(cat.pk, ZERO), m_din)
+
+    media_cartao_parcelas = (
+        (sum((cartao_parcelas_mes[m] for m in meses_base), ZERO) / Decimal(len(meses_base))).quantize(CENTAVO)
+        if meses_base else ZERO
+    )
+    compromissos_base = max(total_recorrentes_mensal, compromissos_fixos_mensal, media_cartao_parcelas)
 
     if base_income > 0 and months_with_data >= MIN_MESES_HISTORICO:
         essential_pct = round(float((essencial_media_dinheiro / base_income) * CEM), 1)
         discretionary_pct = round(float((dispensavel_media_dinheiro / base_income) * CEM), 1)
         gasto_pct = round(float((gasto_dinheiro_mensal / base_income) * CEM), 1)
         savings_rate_pct = round(100.0 - gasto_pct, 1)
-        committed_fixed_pct = round(float((total_recorrentes_mensal / base_income) * CEM), 1)
+        committed_fixed_pct = min(78.0, round(float((compromissos_base / base_income) * CEM), 1))
         is_deficit = gasto_pct >= 98.0
     else:
         essential_pct = None
         discretionary_pct = None
         savings_rate_pct = None
         committed_fixed_pct = (
-            round(float((total_recorrentes_mensal / base_income) * CEM), 1) if base_income > 0 else 0.0
+            min(78.0, round(float((compromissos_base / base_income) * CEM), 1)) if base_income > 0 else 0.0
         )
         is_deficit = False
 
@@ -410,6 +444,8 @@ def coletar_sinais(usuario, monthly_income=None):
         'committed_fixed_pct': committed_fixed_pct,
         'total_recorrentes_mensal': total_recorrentes_mensal.quantize(CENTAVO),
         'recorrente_por_cat': recorrente_por_cat,
+        'categorias_repetidas': categorias_repetidas,
+        'media_cartao_parcelas': media_cartao_parcelas,
         'is_deficit': is_deficit,
         'categorias': categorias,
         'classes': classes,
@@ -419,43 +455,65 @@ def coletar_sinais(usuario, monthly_income=None):
     }
 
 
+def _conta_tem_meta_unica(conta, sinais):
+    return conta.pk in sinais['cofrinhos_com_meta'] or meta_do_cofrinho(conta) is not None
+
+
 def _escolher_conta_para_reserva(sinais, usadas):
-    """Escolhe cofrinho livre (sem meta única, SALARIO-76) ou poupança."""
-    for piggy in sinais['piggy_banks']:
-        if piggy.pk not in usadas and piggy.pk not in sinais['cofrinhos_com_meta'] and meta_do_cofrinho(piggy) is None:
-            return piggy
+    """
+    Escolhe a conta mais coerente para Reserva/Colchão sem sequestrar cofrinhos
+    dedicados a metas específicas (ex.: Casamento, Moto, Fatura).
+    """
+    candidatas = [
+        *sinais['savings'],
+        *sinais['piggy_banks'],
+        *sinais['investments'],
+        *sinais['checking'],
+    ]
+    # 1. Conta explicitamente dedicada à reserva / emergência / colchão (e sem meta única vinculada)
+    for conta in candidatas:
+        if conta.pk in usadas or _conta_tem_meta_unica(conta, sinais):
+            continue
+        if _contem_termo(conta.name, TERMOS_RESERVA):
+            return conta
+    # 2. Poupança genérica (sem nome de finalidade específica)
     for sav in sinais['savings']:
-        if sav.pk not in usadas:
+        if sav.pk not in usadas and not _contem_termo(sav.name, TERMOS_CONTA_ESPECIFICA):
             return sav
+    # 3. Cofrinho livre genérico (sem meta vinculada e sem finalidade específica)
+    for piggy in sinais['piggy_banks']:
+        if piggy.pk not in usadas and not _conta_tem_meta_unica(piggy, sinais) and not _contem_termo(piggy.name, TERMOS_CONTA_ESPECIFICA):
+            return piggy
     return None
 
 
 def _resolver_destino_gasto_com_voucher(sinais):
     """
     Para o pote de gasto que contém Alimentação quando há conta VOUCHER ativa:
-    usa conta corrente principal + extra_accounts=[voucher] para satisfazer
-    PlanPartSerializer._conferir_extras (AD-066 / AD-068) sem gerar transferência
-    circular quando o salário cai na conta corrente.
+    usa conta corrente principal (priorizando conta de despesas/pagamentos se houver)
+    + extra_accounts=[voucher] para satisfazer AD-066 / AD-068.
     """
     if not sinais['vouchers']:
         return CONTA_DO_SALARIO, None, []
     voucher = sinais['vouchers'][0]
-    primeira = (sinais['checking'] or sinais['wallets'] or [None])[0]
+    conta_desp = next(
+        (c for c in sinais['checking'] if _contem_termo(c.name, ('despesa', 'pagamento', 'principal'))),
+        None,
+    )
+    primeira = conta_desp or (sinais['checking'] or sinais['wallets'] or [None])[0]
     if primeira is None:
         return CONTA_DO_SALARIO, None, []
     return CONTA, primeira, [voucher]
 
 
-def _distribuir_pool_futuro(cenario, s_pool, sinais):
+def _distribuir_pool_futuro(cenario, s_pool, sinais, teto_reserva=20):
     """
     Reparte `s_pool` (inteiro >= 4) entre 1 a 3 potes de futuro (inteiros >= 3)
-    garantindo soma exata == s_pool.
-    Retorna lista de `(role, pct)`.
+    com teto realista na Reserva de emergência (evita concentrar 40%+ num só pote).
     """
     tem_metas = sinais['active_goals_count'] > 0
 
     if cenario == 'A':
-        # Aperto / Dívidas: Quitar dívidas + Fôlego inicial (1 mês)
         folego = max(3, min(8, round(s_pool * 0.30)))
         if s_pool - folego < 3:
             folego = max(2, s_pool // 2)
@@ -463,23 +521,32 @@ def _distribuir_pool_futuro(cenario, s_pool, sinais):
         return [('debt_payoff', dividas), ('emergency_reserve', folego)]
 
     if cenario == 'B':
-        # Renda variável sem reserva completa: Colchão de renda + Reserva (+ Destinos se houver metas)
         if tem_metas and s_pool >= 14:
             destinos = max(4, min(8, round(s_pool * 0.20)))
             resto = s_pool - destinos
-            colchao = max(5, round(resto * 0.50))
-            reserva = resto - colchao
+            reserva = min(teto_reserva, max(5, round(resto * 0.50)))
+            colchao = resto - reserva
             return [('income_buffer', colchao), ('emergency_reserve', reserva), ('goals', destinos)]
-        colchao = max(2, round(s_pool * 0.50))
-        reserva = s_pool - colchao
+        reserva = min(teto_reserva, max(3, round(s_pool * 0.55)))
+        colchao = s_pool - reserva
         return [('income_buffer', colchao), ('emergency_reserve', reserva)]
 
     if cenario == 'C':
-        # Reserva incompleta
         if tem_metas and s_pool >= 10:
-            destinos = max(4, round(s_pool * 0.35))
-            reserva = s_pool - destinos
+            reserva = min(teto_reserva, max(6, round(s_pool * 0.65)))
+            destinos = s_pool - reserva
+            if destinos > max(10, round(s_pool * 0.45)) and (destinos - 5) >= 6:
+                invest = destinos - round(s_pool * 0.35)
+                destinos -= invest
+                if invest >= 5:
+                    return [('emergency_reserve', reserva), ('goals', destinos), ('investments', invest)]
             return [('emergency_reserve', reserva), ('goals', destinos)]
+        reserva = min(teto_reserva, s_pool)
+        sobra_futuro = s_pool - reserva
+        if sobra_futuro >= 5:
+            return [('emergency_reserve', reserva), ('investments', sobra_futuro)]
+        if sobra_futuro > 0 and s_pool - 5 >= 10:
+            return [('emergency_reserve', s_pool - 5), ('investments', 5)]
         return [('emergency_reserve', s_pool)]
 
     # Cenário D: Reserva completa
@@ -499,42 +566,65 @@ def _distribuir_pool_futuro(cenario, s_pool, sinais):
 
 def _calcular_alocacao_por_ritmo(cenario, e_base, d_base, piso_e, piso_d, pace, sinais):
     """
-    Aplica o Glide Path para um ritmo (`confortavel`, `equilibrado`, `acelerado`)
-    garantindo soma == 100%, pisos anti-burnout e aviso transparente se necessário.
+    Calcula potes realistas pelo ritmo (`confortavel`, `equilibrado`, `acelerado`):
+    - Se a sobra natural já é alta, limita o pool de poupança a um teto saudável
+      e devolve margem para Compromissos do mês e Livre para gastar.
+    - Se a sobra natural é menor que a meta de poupança, aplica Glide Path suave
+      parando assim que atinge a meta do ritmo e respeitando o piso anti-burnout.
     """
     if pace == RITMO_CONFORTAVEL:
-        corte_d, corte_e, s_min = 2, 0, 5
+        meta_guardar, corte_d_max, corte_e_max, s_min, teto_reserva, teto_total_guardar = 15, 2, 0, 5, 15, 25
     elif pace == RITMO_ACELERADO:
-        corte_d, corte_e, s_min = 10, 4, 10
+        meta_guardar, corte_d_max, corte_e_max, s_min, teto_reserva, teto_total_guardar = 30, 10, 4, 10, 25, 38
     else:
-        corte_d, corte_e, s_min = 5, 2, 7
+        teto_res = 22 if sinais['emergency_reserve_months'] < 1.0 else 20
+        meta_guardar, corte_d_max, corte_e_max, s_min, teto_reserva, teto_total_guardar = 20, 5, 2, 7, teto_res, 30
 
-    d_alvo = max(piso_d, d_base - corte_d)
+    sobra_natural = 100 - e_base - d_base
     e_alvo = e_base
-    if corte_e > 0 and e_base > 48:
-        e_alvo = max(piso_e, e_base - corte_e)
+    d_alvo = d_base
 
-    # Garante espaço mínimo para o pool de futuro sem quebrar o piso anti-burnout
-    if e_alvo + d_alvo > 100 - s_min:
-        excesso = (e_alvo + d_alvo) - (100 - s_min)
-        red_d = min(excesso, max(0, d_alvo - piso_d))
-        d_alvo -= red_d
-        excesso -= red_d
-        if excesso > 0:
-            red_e = min(excesso, max(0, e_alvo - piso_e))
-            e_alvo -= red_e
-            excesso -= red_e
-        if excesso > 0:
-            s_pool = max(4, 100 - e_alvo - d_alvo)
-            if e_alvo + d_alvo + s_pool > 100:
-                e_alvo = 100 - d_alvo - s_pool
-    s_pool = 100 - e_alvo - d_alvo
+    if cenario != 'A' and sobra_natural >= meta_guardar:
+        # Usuário já tem folga natural: não comprime gastos e limita reserva/investimentos a teto viável
+        if sobra_natural > teto_total_guardar:
+            s_pool = teto_total_guardar
+            excesso_folga = sobra_natural - s_pool
+            # Reforça compromissos com margem de segurança (até +5 p.p.) e libera o resto na conta livre
+            margem_e = min(5, max(1, excesso_folga // 2)) if excesso_folga >= 2 else 0
+            e_alvo = e_base + margem_e
+            d_alvo = d_base + (excesso_folga - margem_e)
+        else:
+            s_pool = sobra_natural
+    else:
+        falta = max(0, meta_guardar - sobra_natural)
+        corte_d = min(corte_d_max, falta, max(0, d_base - piso_d))
+        d_alvo = d_base - corte_d
+        restante = falta - corte_d
+        if restante > 0 and corte_e_max > 0 and e_base > 48:
+            corte_e = min(corte_e_max, restante, max(0, e_base - piso_e))
+            e_alvo = e_base - corte_e
 
-    futuro = _distribuir_pool_futuro(cenario, s_pool, sinais)
+        # Garante espaço mínimo s_min sem violar pisos
+        if e_alvo + d_alvo > 100 - s_min:
+            excesso = (e_alvo + d_alvo) - (100 - s_min)
+            red_d = min(excesso, max(0, d_alvo - piso_d))
+            d_alvo -= red_d
+            excesso -= red_d
+            if excesso > 0:
+                red_e = min(excesso, max(0, e_alvo - piso_e))
+                e_alvo -= red_e
+                excesso -= red_e
+            if excesso > 0:
+                s_pool = max(4, 100 - e_alvo - d_alvo)
+                if e_alvo + d_alvo + s_pool > 100:
+                    e_alvo = 100 - d_alvo - s_pool
+        s_pool = 100 - e_alvo - d_alvo
+
+    futuro = _distribuir_pool_futuro(cenario, s_pool, sinais, teto_reserva=teto_reserva)
     pace_warning = None
-    if pace == RITMO_ACELERADO and d_base > 0 and (d_base - d_alvo) / d_base > 0.30:
+    if pace == RITMO_ACELERADO and d_base > 0 and d_alvo < d_base and (d_base - d_alvo) / d_base > 0.30:
         pace_warning = (
-            'Este ritmo reduz seu Dia a dia em mais de 30% frente ao seu padrão atual. '
+            'Este ritmo reduz seu pote livre em mais de 30% frente ao seu padrão atual. '
             'Se apertar no mês, você pode voltar para Equilibrado em 1 clique.'
         )
     return e_alvo, d_alvo, s_pool, futuro, pace_warning
@@ -548,7 +638,7 @@ def _mapear_categorias(potes, sinais):
     idx_essencial = next((i for i, p in enumerate(potes) if p['role'] == 'essential'), 0)
     idx_dia = next((i for i, p in enumerate(potes) if p['role'] == 'lifestyle'), idx_essencial)
     idx_divida = next((i for i, p in enumerate(potes) if p['role'] == 'debt_payoff'), None)
-    separa_fixas = potes[idx_essencial]['name'] == 'Contas fixas'
+    separa_fixas = potes[idx_essencial]['name'] in ('Contas fixas', 'Compromissos do mês')
 
     voucher = sinais['vouchers'][0] if sinais['vouchers'] else None
     pote_com_voucher = next(
@@ -665,9 +755,11 @@ def _construir_potes(cenario, e_alvo, d_alvo, futuro, sinais, e_base, d_base, pa
     base_income = sinais['base_income']
     usadas = set()
     separa_fixas = (cenario in ('B', 'C', 'D')) and (
-        sinais['committed_fixed_pct'] >= 20.0 or len(sinais['recorrente_por_cat']) >= 2
+        sinais['committed_fixed_pct'] >= 20.0
+        or len(sinais['recorrente_por_cat']) >= 2
+        or len(sinais['categorias_repetidas']) >= 2
     )
-    nome_essencial = 'Contas fixas' if separa_fixas else 'Essenciais'
+    nome_essencial = 'Compromissos do mês' if separa_fixas else 'Essenciais'
     dest_tipo_gasto, dest_conta_gasto, extras_gasto = _resolver_destino_gasto_com_voucher(sinais)
 
     def est(pct):
@@ -702,15 +794,21 @@ def _construir_potes(cenario, e_alvo, d_alvo, futuro, sinais, e_base, d_base, pa
         RITMO_EQUILIBRADO: 'Equilibrado',
         RITMO_ACELERADO: 'Acelerado',
     }[pace]
-    if e_alvo < e_base:
+    if e_alvo > e_base:
+        margem = e_alvo - e_base
+        motivo_e = (
+            f"Separa seus gastos fixos e contas certas (média de {e_base}%) com +{margem}% de margem "
+            f"para variações de faturas e imprevistos do mês."
+        )
+    elif e_alvo < e_base:
         motivo_e = (
             f"Você gastou em média {e_base}% em {nome_essencial.lower()} nos últimos "
             f"{sinais['months_analyzed']} meses. Ajustamos para {e_alvo}% no ritmo {ritmo_rotulo}."
         )
     else:
         motivo_e = (
-            f"Espelha sua média real de {e_base}% nos últimos {sinais['months_analyzed']} meses "
-            f"para caber com tranquilidade."
+            f"Separa sua média real de {e_base}% em compromissos essenciais e recorrentes "
+            f"para garantir o pagamento das contas do mês."
         )
     if extras_gasto:
         motivo_e += ' Seu vale já fica vinculado neste pote para alimentação.'
@@ -721,16 +819,24 @@ def _construir_potes(cenario, e_alvo, d_alvo, futuro, sinais, e_base, d_base, pa
         ESSENCIAL, motivo_e, base_pct=e_base,
     )
 
-    if d_alvo < d_base:
+    if d_alvo > d_base:
         motivo_d = (
-            f"Padrão recente de {d_base}% ajustado para {d_alvo}% no ritmo {ritmo_rotulo}, "
-            f"mantendo margem para gastar sem culpa."
+            f"Sua média foi de {d_base}%, ampliada para {d_alvo}% após separar compromissos e reserva. "
+            f"O que estiver nesta conta está livre para gastar sem peso."
+        )
+    elif d_alvo < d_base:
+        motivo_d = (
+            f"Padrão recente de {d_base}% ajustado para {d_alvo}% no ritmo {ritmo_rotulo}. "
+            f"O saldo aqui fica livre para lazer e gastos soltos até o fim do mês."
         )
     else:
-        motivo_d = f"Mantém seu padrão atual de {d_alvo}% para o dia a dia e lazer."
+        motivo_d = (
+            f"Mantém {d_alvo}% livre na conta após separar contas e poupança: "
+            f"se o dinheiro está aqui, você pode gastar sem culpa."
+        )
 
     pote_dia = info_pote(
-        'lifestyle', 'Dia a dia', d_alvo,
+        'lifestyle', 'Livre para gastar', d_alvo,
         CONTA_DO_SALARIO, None, None, [],
         DISPENSAVEL, motivo_d, base_pct=d_base,
     )
@@ -809,23 +915,26 @@ def _construir_potes(cenario, e_alvo, d_alvo, futuro, sinais, e_base, d_base, pa
         elif role == 'investments':
             conta_inv = next((c for c in sinais['investments'] if c.pk not in usadas), None)
             if conta_inv is None:
-                conta_inv = next((c for c in sinais['savings'] if c.pk not in usadas), None)
+                conta_inv = next(
+                    (
+                        c for c in sinais['savings']
+                        if c.pk not in usadas
+                        and not _contem_termo(c.name, TERMOS_RESERVA)
+                        and not _contem_termo(c.name, TERMOS_CONTA_ESPECIFICA)
+                    ),
+                    None,
+                )
             if conta_inv:
                 usadas.add(conta_inv.pk)
             dest_t = CONTA if conta_inv else None
             motivo_i = (
                 f"Direciona {pct}% todo mês para {conta_inv.name} para fazer seu patrimônio crescer."
                 if conta_inv else
-                'Reserva esta fatia para investimentos de médio e longo prazo.'
+                'Reserva esta fatia antes de gastar para investimentos ou objetivos futuros.'
             )
             potes_futuro.append(info_pote('investments', 'Investimentos', pct, dest_t, conta_inv, None, [], '', motivo_i))
 
-    if cenario == 'D':
-        potes = [pote_essencial, pote_dia, *potes_futuro]
-    else:
-        potes = [pote_essencial, *potes_futuro, pote_dia]
-
-    return potes
+    return [pote_essencial, *potes_futuro, pote_dia]
 
 
 def gerar_previa(usuario, pace=RITMO_EQUILIBRADO, monthly_income=None):
