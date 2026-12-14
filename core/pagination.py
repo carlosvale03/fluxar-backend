@@ -61,3 +61,15 @@ class PaginacaoPadrao(PageNumberPagination):
             'previous': self.get_previous_link(),
             'results': data,
         })
+
+
+class PaginacaoOpcional(PaginacaoPadrao):
+    """
+    Pagina no formato padrão apenas quando `?page=` é enviado, preservando o
+    array completo para selects de formulários e clientes que não paginam.
+    """
+
+    def paginate_queryset(self, queryset, request, view=None):
+        if self.page_query_param not in request.query_params:
+            return None
+        return super().paginate_queryset(queryset, request, view=view)

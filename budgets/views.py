@@ -10,8 +10,9 @@ from .models import Budget
 from .serializers import BudgetSerializer
 from transactions.models import Category
 from core.datas import hoje
-from core.filtros import ParametrosConhecidosMixin
+from core.filtros import PAGINACAO, ParametrosConhecidosMixin
 from core.mixins import UserQuerySetMixin
+from core.pagination import PaginacaoOpcional
 from core.travas import RecursoLiberado
 from core.valores import dinheiro, ler_valor
 from reports import regras
@@ -21,8 +22,9 @@ class BudgetViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.Model
     serializer_class = BudgetSerializer
     # Todas as rotas, inclusive a importação de outro mês (PERM-15)
     permission_classes = [permissions.IsAuthenticated, RecursoLiberado('orcamentos')]
+    pagination_class = PaginacaoOpcional
     # Parâmetros conhecidos da lista (CONTRATO-14)
-    parametros_permitidos = frozenset({
+    parametros_permitidos = PAGINACAO | frozenset({
         'month', 'year', 'category', 'start_month', 'start_year', 'end_month', 'end_year',
     })
     parametros_por_acao = {
