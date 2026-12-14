@@ -54,8 +54,8 @@ def conta_disponivel(conta):
 
 
 def meta_disponivel(meta):
-    """Meta que pode receber uma parte: ativa, concluída ou não (SALARIO-05)."""
-    return meta is not None and meta.is_active
+    """Meta que pode receber uma parte: ativa e com cofrinho ativo (SALARIO-05)."""
+    return meta is not None and meta.is_active and meta.account is not None and meta.account.is_active
 
 
 def meta_do_cofrinho(conta):

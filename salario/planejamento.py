@@ -277,6 +277,9 @@ def aceitar_sugestoes(usuario):
     CategoriaNaParte.objects.bulk_create(
         [CategoriaNaParte(gestao=gestao, categoria_id=c, parte_id=p) for c, p in sugestoes.items()],
     )
+    if sugestoes and gestao.mapa_iniciado_em is None:
+        gestao.mapa_iniciado_em = timezone.now()
+        gestao.save(update_fields=['mapa_iniciado_em'])
     # Só ids e quantidades (AD-019)
     logger.info('Sugestões de parte aceitas usuario=%s categorias=%s', usuario.pk, len(sugestoes))
     return len(sugestoes)
@@ -303,6 +306,9 @@ def mover(usuario, categoria, parte, conta=SEM_CONTA):
     CategoriaNaParte.objects.update_or_create(
         gestao=gestao, categoria=categoria, defaults={'parte': parte, 'conta_id': conta_id},
     )
+    if gestao.mapa_iniciado_em is None:
+        gestao.mapa_iniciado_em = timezone.now()
+        gestao.save(update_fields=['mapa_iniciado_em'])
     # Só ids (AD-019)
     logger.info('Categoria movida de parte usuario=%s categoria=%s', usuario.pk, categoria.pk)
 
@@ -533,7 +539,9 @@ def montar(usuario, ano, mes):
         linha['conta'] = plano.conta_da_categoria(pote, escolhidas.get(linha['categoria'].pk)) if pote else None
     sugestoes = sugestoes_de_parte(usuario, gestao, partes)
     nomes_das_partes = {parte.pk: parte.nome for parte in partes}
-    primeira_gravacao = CategoriaNaParte.objects.filter(gestao=gestao).aggregate(primeira=Min('gravada_em'))['primeira']
+    primeira_gravacao = gestao.mapa_iniciado_em
+    if primeira_gravacao is None:
+        primeira_gravacao = CategoriaNaParte.objects.filter(gestao=gestao).aggregate(primeira=Min('gravada_em'))['primeira']
     gastos = realizado(usuario, ano, mes) if corpo['is_current_month'] else None
     for linha in linhas:
         linha['realizado'] = gastos.get(linha['categoria'].pk, ZERO) if gastos is not None else None

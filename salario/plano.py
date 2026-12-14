@@ -137,6 +137,7 @@ def salvar_plano(usuario, partes, categorias=None):
 
     if salvas and not mantidas:
         CategoriaNaParte.objects.filter(gestao=gestao).delete()
+        gestao.mapa_iniciado_em = None
     gestao.partes.exclude(pk__in=[p.pk for p in mantidas]).delete()
     ParteDoPlano.objects.bulk_update(
         mantidas, ['ordem', 'nome', 'tipo_de_regra', 'valor', 'tipo_de_destino', 'conta', 'meta', 'referencia'],
@@ -152,6 +153,8 @@ def salvar_plano(usuario, partes, categorias=None):
     devolver_a_primeira_conta(gestao)
     gestao.plano_salvo = True
     campos = ['plano_salvo', 'atualizada_em']
+    if salvas and not mantidas:
+        campos.append('mapa_iniciado_em')
     if categorias is not None:
         gestao.categorias.set(categorias)
         gestao.categorias_configuradas = True

@@ -60,6 +60,8 @@ class GestaoDoSalario(models.Model):
     plano_salvo = models.BooleanField(default=False)
     # "Fazer depois" ou a conclusão do assistente do plano do mês (PMES-40, PMES-44)
     assistente_concluido_em = models.DateTimeField(null=True, blank=True)
+    # Marca da primeira gravação do mapa de categorias para detectar categorias novas (PMES-23)
+    mapa_iniciado_em = models.DateTimeField(null=True, blank=True)
     # AD-070: somar o dinheiro em conta ao salário no comprometido; as contas
     # fora da soma ficam gravadas, e a conta nova entra sozinha
     mostrar_contas = models.BooleanField(default=False)
