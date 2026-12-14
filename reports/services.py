@@ -217,9 +217,8 @@ class ReportService:
 
         net_result = month_income - month_expense
         
-        # 3. Resumo de Orçamentos (Sempre mês atual para o Dashboard padrão, ou proporcional se period)
-        # Por enquanto mantemos a lógica do mês da 'start_date'
-        budgets = Budget.objects.filter(user=user, month=start_date.month, year=start_date.year)
+        # 3. Resumo de Orçamentos (mês de referência do fim do período)
+        budgets = Budget.objects.filter(user=user, month=end_date.month, year=end_date.year)
         budget_summary = {'OK': 0, 'NEAR_LIMIT': 0, 'OVER_LIMIT': 0}
         
         for b in budgets:
@@ -288,11 +287,14 @@ class ReportService:
                     'open_invoices': dinheiro(patrimonio['faturas_em_aberto']),
                 },
                 'savings_rate': health_metrics['savings_rate'],
+                'operational_surplus': health_metrics['operational_surplus'],
                 'saved_this_month': health_metrics['saved_this_month'],
                 'total_liquid_balance': health_metrics['total_liquid_balance'],
                 'total_investment_balance': health_metrics['total_investment_balance'],
                 'liquidity_ratio': health_metrics['liquidity_ratio'],
                 'financial_score': health_metrics['financial_score'],
+                'health_confidence': health_metrics['health_confidence'],
+                'score_breakdown': health_metrics['score_breakdown'],
             },
             'budgets': {
                 'ok_count': budget_summary['OK'],
@@ -344,63 +346,99 @@ class ReportService:
                 else:
                     end_date = date(target_year, target_month + 1, 1) - timedelta(days=1)
 
-        # 1. Separação de Balanços: a liquidez soma só o disponível (contas
-        # correntes, poupanças e carteiras ativas), sem cofrinhos nem
-        # investimentos (REL-14, SALDO-28, SALDO-29, SALDO-31)
+        # 1. Separação de Balanços: liquidez imediata soma disponível + reservas
+        # (cofrinhos entram na liquidez imediata; investimentos seguem à parte)
         partes = regras.patrimonio(user)
-        total_liquid_balance = partes['disponivel']
+        total_liquid_balance = partes['disponivel'] + partes['reservas']
         total_investment_balance = partes['investimentos']
 
-        # 2. Taxa de poupança: o dinheiro guardado no período (aportes em
-        # cofrinhos e investimentos menos resgates) sobre as receitas dele;
-        # sem receitas, indisponível (REL-20 a REL-22)
+        # 2. Taxa de poupança pela sobra operacional do período sobre as receitas;
+        # aportes em cofrinhos/investimentos seguem em saved_this_month.
         saved_this_month = regras.dinheiro_guardado(user, start_date, end_date)
+        operational_surplus = monthly_income - monthly_expense
         savings_rate = None
         if monthly_income and monthly_income > 0:
-            savings_rate = (saved_this_month / monthly_income) * 100
+            savings_rate = (operational_surplus / monthly_income) * Decimal('100')
 
-        # 3. Liquidity Ratio (Meses de reserva baseados em liquidez imediata)
+        # 3. Liquidity Ratio (Meses de reserva pela média dos 3 últimos meses completos)
+        primeiro_dia_mes_fim = date(end_date.year, end_date.month, 1)
+        meses_completos = regras.meses_do_calendario(primeiro_dia_mes_fim - timedelta(days=1), 3)
+        ini_3m = regras.limites_do_mes(*meses_completos[0])[0]
+        fim_3m = primeiro_dia_mes_fim - timedelta(days=1)
+        gastos_3m = [
+            item['total']
+            for item in regras.despesas(user, ini_3m, fim_3m)
+            .annotate(m=TruncMonth('report_date'))
+            .values('m')
+            .annotate(total=Sum('amount'))
+            if item['total'] and item['total'] > 0
+        ]
+
         liquidity_ratio = Decimal('0.00')
-        if monthly_expense > 0:
-            # Para range diferente de um mês, normalizamos a despesa para base mensal (30 dias)
-            days = (end_date - start_date).days or 1
-            if days < 25: # Se for um mês normal ou menos
-                 liquidity_ratio = total_liquid_balance / Decimal(str(monthly_expense))
-            else:
-                avg_monthly_expense = (monthly_expense / Decimal(str(days))) * 30
-                liquidity_ratio = total_liquid_balance / avg_monthly_expense
-        
-        # 4. Score de Saúde (0-100)
-        # Pontuação baseada em:
-        # - Savings Rate (40%): >20% é ideal
-        # - Meses de Reserva (40%): >6 meses é ideal
-        # - Orçamentos estourados (20%): 0 é ideal
-        
-        score = 0
-        # Savings Rate component (max 40); taxa indisponível vale zero
+        avg_monthly_expense = Decimal('0.00')
+        if gastos_3m:
+            avg_monthly_expense = sum(gastos_3m, Decimal('0.00')) / Decimal(len(gastos_3m))
+            liquidity_basis = '3m_avg'
+        else:
+            liquidity_basis = 'current_month'
+            if monthly_expense > 0:
+                days = (end_date - start_date).days or 1
+                if days <= 31:
+                    avg_monthly_expense = Decimal(str(monthly_expense))
+                else:
+                    avg_monthly_expense = (Decimal(str(monthly_expense)) / Decimal(str(days))) * Decimal('30')
+
+        if avg_monthly_expense > 0:
+            liquidity_ratio = total_liquid_balance / avg_monthly_expense
+
+        # 4. Score de Saúde (0-100) com memória de cálculo auditável:
+        # - Taxa de poupança (40 pts): >= 20% = 40 pts
+        # - Reserva de emergência (40 pts): >= 6,0 meses = 40 pts
+        # - Orçamentos (20 pts): 0 estourados = 20 pts (0/20 se não configurado)
+        savings_points = Decimal('0.0')
         if savings_rate is not None:
-            score += min(max(savings_rate * 2, Decimal('0')), Decimal('40'))
-        
-        # Liquidity component (max 40)
-        score += min(liquidity_ratio * 6, Decimal('40')) # 6.6 meses = 40 pontos
-        
-        # Budget component (max 20): menos 5 pontos por orçamento do mês do
-        # período que passou do limite, pela mesma regra do resumo de
-        # orçamentos do dashboard (REL-19, FIN-26)
-        over_limit_budgets = sum(
-            1 for budget in Budget.objects.filter(user=user, month=start_date.month, year=start_date.year)
-            if BudgetService.get_budget_usage(budget)['status'] == 'OVER_LIMIT'
-        )
-        
-        score += max(Decimal('20') - (Decimal(str(over_limit_budgets)) * 5), Decimal('0'))
+            savings_points = min(max(savings_rate * Decimal('2'), Decimal('0')), Decimal('40'))
+
+        liquidity_points = min((liquidity_ratio / Decimal('6')) * Decimal('40'), Decimal('40'))
+
+        budgets_qs = list(Budget.objects.filter(user=user, month=end_date.month, year=end_date.year))
+        over_limit_budgets = 0
+        if not budgets_qs:
+            budget_status = 'unconfigured'
+            budget_points = Decimal('0')
+        else:
+            budget_status = 'configured'
+            over_limit_budgets = sum(
+                1 for budget in budgets_qs
+                if BudgetService.get_budget_usage(budget)['status'] == 'OVER_LIMIT'
+            )
+            budget_points = max(Decimal('20') - (Decimal(str(over_limit_budgets)) * Decimal('5')), Decimal('0'))
+
+        score = int(round(savings_points + liquidity_points + budget_points))
+        score = max(0, min(100, score))
+        health_confidence = 'full' if (budget_status == 'configured' and liquidity_basis == '3m_avg') else 'partial'
 
         return {
             'savings_rate': float(savings_rate.quantize(Decimal('0.01'))) if savings_rate is not None else None,
+            'operational_surplus': dinheiro(operational_surplus),
             'saved_this_month': dinheiro(saved_this_month),
             'total_liquid_balance': dinheiro(total_liquid_balance),
             'total_investment_balance': dinheiro(total_investment_balance),
             'liquidity_ratio': float(liquidity_ratio.quantize(Decimal('0.01'))),
-            'financial_score': int(score)
+            'financial_score': score,
+            'health_confidence': health_confidence,
+            'score_breakdown': {
+                'savings_points': float(savings_points.quantize(Decimal('0.1'))),
+                'savings_max': 40,
+                'liquidity_points': float(liquidity_points.quantize(Decimal('0.1'))),
+                'liquidity_max': 40,
+                'budget_points': float(budget_points.quantize(Decimal('0.1'))),
+                'budget_max': 20,
+                'budget_status': budget_status,
+                'over_limit_budgets': over_limit_budgets,
+                'avg_monthly_expense': dinheiro(avg_monthly_expense),
+                'liquidity_basis': liquidity_basis,
+            },
         }
 
     @staticmethod

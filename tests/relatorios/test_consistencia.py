@@ -78,7 +78,7 @@ class ConsistenciaTests(RelatoriosTestCase):
         })
         self.assertEqual(avancados['net_worth_evolution'][-1], {'date': '2026-03-31', 'balance': '10350.00'})
         self.assertEqual(resumo['total_investment_balance'], avancados['investment_analysis']['total_invested'])
-        self.assertEqual((resumo['saved_this_month'], resumo['savings_rate']), ('700.00', 14.0))
+        self.assertEqual((resumo['saved_this_month'], resumo['operational_surplus'], resumo['savings_rate']), ('700.00', '4550.00', 91.0))
         self.assertEqual(avancados['investment_analysis']['monthly_history'][-1]['contribution'], '300.00')
 
 

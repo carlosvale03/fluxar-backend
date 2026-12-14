@@ -75,14 +75,16 @@ class TaxaDePoupancaTests(SaudeTestCase):
         self.transferir(self.a.conta, self.investimento, '300.00', date(2026, 3, 7))
         GoalService.resgatar(self.meta, Decimal('100.00'), date(2026, 3, 20), account=self.a.conta)
 
-    def test_taxa_e_o_guardado_sobre_as_receitas(self):
+    def test_taxa_usa_sobra_operacional_e_separa_dinheiro_guardado(self):
         self.lancar('INCOME', '5000.00', date(2026, 3, 5))
+        self.lancar('EXPENSE', '1000.00', date(2026, 3, 8))
         self.guardar_700()
 
         resumo = self.resumo()
 
         self.assertEqual(resumo['saved_this_month'], '700.00')
-        self.assertEqual(resumo['savings_rate'], 14.0)
+        self.assertEqual(resumo['operational_surplus'], '4000.00')
+        self.assertEqual(resumo['savings_rate'], 80.0)
 
     def test_sem_receitas_a_taxa_e_indisponivel(self):
         Account.objects.filter(pk=self.a.conta.pk).update(initial_balance=Decimal('1000.00'), balance=Decimal('1000.00'))
@@ -94,13 +96,14 @@ class TaxaDePoupancaTests(SaudeTestCase):
         resumo = self.resumo()
 
         self.assertEqual(resumo['saved_this_month'], '700.00')
+        self.assertEqual(resumo['operational_surplus'], '0.00')
         self.assertIsNone(resumo['savings_rate'])
 
 
 class LiquidezTests(SaudeTestCase):
 
-    def test_liquidez_nao_soma_cofrinhos_nem_investimentos(self):
-        Account.objects.filter(pk=self.a.conta.pk).update(initial_balance=Decimal('3000.00'), balance=Decimal('3000.00'))
+    def test_liquidez_soma_disponivel_e_cofrinhos_sem_investimentos(self):
+        Account.objects.filter(pk=self.a.conta.pk).update(initial_balance=Decimal('2200.00'), balance=Decimal('2200.00'))
         self.conta('PIGGY_BANK', '800.00')
         self.conta('INVESTMENT', '2000.00')
         self.comprar(self.cartao(5, 15), '500.00', date(2026, 3, 2))
@@ -108,4 +111,39 @@ class LiquidezTests(SaudeTestCase):
         resumo = self.resumo()
 
         self.assertEqual(resumo['total_liquid_balance'], '3000.00')
+        self.assertEqual(resumo['total_investment_balance'], '2000.00')
         self.assertEqual(resumo['liquidity_ratio'], 6.0)
+        self.assertEqual(resumo['score_breakdown']['liquidity_points'], 40.0)
+        self.assertEqual(resumo['score_breakdown']['liquidity_basis'], 'current_month')
+        self.assertEqual(resumo['health_confidence'], 'partial')
+
+    def test_liquidez_usa_media_dos_ultimos_tres_meses_completos(self):
+        Account.objects.filter(pk=self.a.conta.pk).update(initial_balance=Decimal('9100.00'), balance=Decimal('9100.00'))
+        self.a.conta.refresh_from_db()
+        # Gastos nos 3 meses completos anteriores (Dez/25, Jan/26, Fev/26): média = 1.000,00
+        self.lancar('EXPENSE', '900.00', date(2025, 12, 10))
+        self.lancar('EXPENSE', '1100.00', date(2026, 1, 10))
+        self.lancar('EXPENSE', '1000.00', date(2026, 2, 10))
+        # Gasto pequeno no mês atual não infla liquidez; saldo final da conta = 6.000,00
+        self.lancar('EXPENSE', '100.00', date(2026, 3, 2))
+        Budget.objects.create(
+            user=self.a.usuario, category=self.a.despesa, month=3, year=2026, amount_limit=Decimal('1500.00'),
+        )
+
+        resumo = self.resumo()
+
+        self.assertEqual(resumo['liquidity_ratio'], 6.0)
+        self.assertEqual(resumo['score_breakdown']['avg_monthly_expense'], '1000.00')
+        self.assertEqual(resumo['score_breakdown']['liquidity_basis'], '3m_avg')
+        self.assertEqual(resumo['score_breakdown']['liquidity_points'], 40.0)
+        self.assertEqual(resumo['score_breakdown']['budget_points'], 20.0)
+        self.assertEqual(resumo['score_breakdown']['budget_status'], 'configured')
+        self.assertEqual(resumo['health_confidence'], 'full')
+
+    def test_sem_orcamentos_pilar_orcamento_vale_zero_e_confianca_parcial(self):
+        resumo = self.resumo()
+
+        self.assertEqual(resumo['financial_score'], 0)
+        self.assertEqual(resumo['score_breakdown']['budget_points'], 0.0)
+        self.assertEqual(resumo['score_breakdown']['budget_status'], 'unconfigured')
+        self.assertEqual(resumo['health_confidence'], 'partial')
