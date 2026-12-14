@@ -17,7 +17,7 @@ from core.valores import CENTAVO, dinheiro
 ZERO = Decimal('0.00')
 CEM = Decimal('100')
 FATOR_MAD_SIGMA = Decimal('1.4826')
-PISO_OUTLIER_DESPESA = Decimal('500.00')
+PISO_OUTLIER_DESPESA = Decimal('1000.00')
 
 
 def mediana_decimal(valores):
@@ -276,6 +276,12 @@ def filtrar_outliers_despesas(transacoes_desp, base_income):
     Cada item de `transacoes_desp` deve ter:
     `{id, amount, description, date, month_key, category_id, category_name, account_type, recurring_source_id, is_installment}`.
     """
+    piso_relevancia = (
+        max(PISO_OUTLIER_DESPESA, (base_income * Decimal('0.40')).quantize(CENTAVO))
+        if base_income and base_income > ZERO
+        else Decimal('1500.00')
+    )
+
     valores_globais = sorted(
         tx['amount'] for tx in transacoes_desp
         if tx.get('account_type') != 'VOUCHER' and tx['amount'] > ZERO
@@ -287,7 +293,7 @@ def filtrar_outliers_despesas(transacoes_desp, base_income):
         q1_g = percentil_decimal(valores_globais, 0.25)
         q3_g = percentil_decimal(valores_globais, 0.75)
         iqr_g = q3_g - q1_g
-        cand = max(q3_g + Decimal('6') * iqr_g, med_g * Decimal('10'))
+        cand = max(q3_g + Decimal('8') * iqr_g, med_g * Decimal('15'), piso_relevancia)
         if cand > ZERO:
             teto_global_dist = cand.quantize(CENTAVO)
 
@@ -312,12 +318,7 @@ def filtrar_outliers_despesas(transacoes_desp, base_income):
             q3_c = percentil_decimal(ord_c, 0.75)
             iqr_c = q3_c - q1_c
             if med_c > ZERO:
-                teto_cat[cat_id] = max(med_c * Decimal('5'), q3_c + Decimal('3') * iqr_c).quantize(CENTAVO)
-
-    piso_cat_relevante = max(
-        Decimal('200.00'),
-        (base_income * Decimal('0.15')).quantize(CENTAVO) if base_income and base_income > ZERO else PISO_OUTLIER_DESPESA,
-    )
+                teto_cat[cat_id] = max(med_c * Decimal('6'), q3_c + Decimal('4') * iqr_c).quantize(CENTAVO)
 
     limpas = []
     excluidas = []
@@ -332,19 +333,11 @@ def filtrar_outliers_despesas(transacoes_desp, base_income):
             or _tem_repeticao_em_outro_mes(tx, transacoes_desp, chave_cat='category_id')
         )
         eh_outlier = False
-        if not protegida and valor > ZERO:
+        if not protegida and valor >= piso_relevancia:
             cat_id = tx.get('category_id')
             cond_renda = teto_renda is not None and valor >= teto_renda
-            cond_dist = (
-                teto_global_dist is not None
-                and valor > teto_global_dist
-                and valor >= PISO_OUTLIER_DESPESA
-            )
-            cond_cat = (
-                cat_id in teto_cat
-                and valor > teto_cat[cat_id]
-                and valor >= piso_cat_relevante
-            )
+            cond_dist = teto_global_dist is not None and valor > teto_global_dist
+            cond_cat = cat_id in teto_cat and valor > teto_cat[cat_id]
             if cond_renda or cond_dist or cond_cat:
                 eh_outlier = True
 
@@ -359,9 +352,9 @@ def filtrar_outliers_despesas(transacoes_desp, base_income):
 
     tetos_ativos = []
     if teto_renda is not None:
-        tetos_ativos.append(teto_renda)
+        tetos_ativos.append(max(teto_renda, piso_relevancia))
     if teto_global_dist is not None:
-        tetos_ativos.append(max(PISO_OUTLIER_DESPESA, teto_global_dist))
+        tetos_ativos.append(max(teto_global_dist, piso_relevancia))
     expense_cutoff = min(tetos_ativos).quantize(CENTAVO) if tetos_ativos else None
 
     amostras.sort(key=lambda pair: pair[0], reverse=True)
