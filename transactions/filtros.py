@@ -102,15 +102,26 @@ def filtrar_transacoes(qs, params, usuario):
         qs = qs.filter(credit_card_id=params.get('credit_card'))
     if params.get('invoice'):
         qs = qs.filter(invoice_id=params.get('invoice'))
+    date_basis = params.get('date_basis')
+    if date_basis not in (None, 'date', 'report_date'):
+        raise ValidationError({'date_basis': ["Base de data inválida. Use 'date' ou 'report_date'."]})
+    date_field = 'report_date' if date_basis == 'report_date' else 'date'
+
     month, year = params.get('month'), params.get('year')
     if month and year:
-        qs = qs.filter(date__month=month, date__year=year)
+        qs = qs.filter(**{f'{date_field}__month': month, f'{date_field}__year': year})
 
     # Datas sem hora (CONTRATO-22)
     if params.get('startDate'):
-        qs = qs.filter(date__gte=ler_data(params.get('startDate'), 'startDate'))
+        qs = qs.filter(**{f'{date_field}__gte': ler_data(params.get('startDate'), 'startDate')})
     if params.get('endDate'):
-        qs = qs.filter(date__lte=ler_data(params.get('endDate'), 'endDate'))
+        qs = qs.filter(**{f'{date_field}__lte': ler_data(params.get('endDate'), 'endDate')})
+
+    status_param = params.get('status')
+    if status_param and status_param != 'ALL':
+        if status_param not in ('PENDING', 'COMPLETED'):
+            raise ValidationError({'status': ['Status inválido. Use PENDING ou COMPLETED.']})
+        qs = qs.filter(status=status_param)
 
     tipo = params.get('type')
     if tipo and tipo != 'ALL':
@@ -126,7 +137,14 @@ def filtrar_transacoes(qs, params, usuario):
     # Várias categorias, com as subcategorias de cada uma (CONTRATO-10, CONTRATO-11)
     categorias = [c for c in params.getlist('categoryId') if c and c != 'ALL']
     if categorias:
-        qs = qs.filter(category_id__in=categorias_com_descendentes(usuario, categorias))
+        sem_categoria = 'sem_categoria' in categorias
+        ids_categorias = [c for c in categorias if c != 'sem_categoria']
+        condicao_cat = Q()
+        if ids_categorias:
+            condicao_cat |= Q(category_id__in=categorias_com_descendentes(usuario, ids_categorias))
+        if sem_categoria:
+            condicao_cat |= Q(category__isnull=True) | ~Q(category__user=usuario)
+        qs = qs.filter(condicao_cat)
 
     # Várias classes, com `sem_classe`, combinadas por "e" com a categoria (CLASSE-37)
     classes = params.getlist('classId')
@@ -159,6 +177,11 @@ def filtrar_transacoes(qs, params, usuario):
     tag_ids = params.getlist('tagIds')
     if tag_ids:
         qs = qs.filter(tags__id__in=tag_ids).distinct()
+    without_tag = params.get('without_tag')
+    if without_tag is not None:
+        if without_tag != 'true':
+            raise ValidationError({'without_tag': ["Use without_tag=true para ver só transações sem marcador."]})
+        qs = qs.exclude(tags__user=usuario)
     return qs
 
 

@@ -159,3 +159,27 @@ class RecorrentesETransferenciasTests(FiltroDeTransacoesTestCase):
         self.lancar('TRANSFER_OUT', transfer_id=uuid.uuid4())
 
         self.assertEqual(sorted(self.ids_na_lista({'transfer_id': grupo})), sorted([str(saida.id), str(entrada.id)]))
+
+    def test_novos_filtros_drilldown_without_tag_date_basis_status_e_sem_categoria(self):
+        from transactions.models import Tag
+        tag = Tag.objects.create(user=self.a.usuario, name='Fixo')
+        com_tag = self.lancar('EXPENSE', date=date(2026, 9, 10), status='COMPLETED')
+        com_tag.tags.add(tag)
+        sem_tag_pendente = self.lancar('EXPENSE', date=date(2026, 9, 15), status='PENDING')
+        cartao_out = self.lancar(
+            'CREDIT_CARD', date=date(2026, 10, 5), purchase_date=date(2026, 9, 25), status='PENDING',
+        )
+
+        self.assertEqual(
+            sorted(self.ids_na_lista({'without_tag': 'true'})),
+            sorted([str(sem_tag_pendente.id), str(cartao_out.id)]),
+        )
+        self.assertEqual(self.ids_na_lista({'status': 'COMPLETED'}), [str(com_tag.id)])
+        self.assertEqual(
+            self.ids_na_lista({'date_basis': 'report_date', 'startDate': '2026-09-20', 'endDate': '2026-09-30'}),
+            [str(cartao_out.id)],
+        )
+        self.assertEqual(
+            sorted(self.ids_na_lista({'categoryId': 'sem_categoria'})),
+            sorted([str(com_tag.id), str(sem_tag_pendente.id), str(cartao_out.id)]),
+        )

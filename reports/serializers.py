@@ -34,15 +34,26 @@ class FocusedMonitorItemSerializer(serializers.ModelSerializer):
         return ret
 
     def validate(self, data):
-        category = data.get('category')
-        tag = data.get('tag')
-        
+        category = data.get('category') if 'category' in data else getattr(self.instance, 'category', None)
+        tag = data.get('tag') if 'tag' in data else getattr(self.instance, 'tag', None)
+
         if not category and not tag:
             raise serializers.ValidationError("É necessário selecionar uma Categoria ou uma Tag.")
-            
+
         if category and tag:
             raise serializers.ValidationError("Selecione apenas um: Categoria OU Tag.")
-            
+
+        request = self.context.get('request')
+        user = request.user if request else getattr(self.instance, 'user', None)
+        if user is not None:
+            qs = FocusedMonitorItem.objects.filter(user=user)
+            if self.instance is not None:
+                qs = qs.exclude(pk=self.instance.pk)
+            if category and qs.filter(category=category).exists():
+                raise serializers.ValidationError("Este item já está no seu Monitor de foco.")
+            if tag and qs.filter(tag=tag).exists():
+                raise serializers.ValidationError("Este item já está no seu Monitor de foco.")
+
         return data
 
     def create(self, validated_data):

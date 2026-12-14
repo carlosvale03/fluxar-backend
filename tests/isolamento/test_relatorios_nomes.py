@@ -75,9 +75,9 @@ class GraficoSimplesTests(RelatoriosComRelacoesDeBTestCase):
         dados = self.obter_grafico()
 
         self.assertEqual(dados['expense_by_category'], [
-            {'category_name': 'Sem Categoria', 'amount': '55.00', 'color': '#CBD5E1'},
-            {'category_name': 'Mercado A', 'amount': '37.00', 'color': '#a0a0a0'},
-            {'category_name': 'Pendurada A', 'amount': '15.00', 'color': '#a1a1a1'},
+            {'category_id': None, 'category_name': 'Sem Categoria', 'amount': '55.00', 'color': '#CBD5E1'},
+            {'category_id': str(self.a.categoria.pk), 'category_name': 'Mercado A', 'amount': '37.00', 'color': '#a0a0a0'},
+            {'category_id': str(pendurada.pk), 'category_name': 'Pendurada A', 'amount': '15.00', 'color': '#a1a1a1'},
         ])
 
     def test_receita_com_categoria_de_b_entra_em_sem_categoria(self):
@@ -87,8 +87,8 @@ class GraficoSimplesTests(RelatoriosComRelacoesDeBTestCase):
         dados = self.obter_grafico()
 
         self.assertEqual(dados['income_by_category'], [
-            {'category_name': 'Sem Categoria', 'amount': '100.00', 'color': '#CBD5E1'},
-            {'category_name': 'Mercado A', 'amount': '60.00', 'color': '#a0a0a0'},
+            {'category_id': None, 'category_name': 'Sem Categoria', 'amount': '100.00', 'color': '#CBD5E1'},
+            {'category_id': str(self.a.categoria.pk), 'category_name': 'Mercado A', 'amount': '60.00', 'color': '#a0a0a0'},
         ])
 
 
@@ -150,7 +150,7 @@ class RelatorioAvancadoTests(RelatoriosComRelacoesDeBTestCase):
 
         self.assertEqual(gasto, {
             'description': 'Geral', 'amount': '500.00',
-            'date': agendado.strftime('%Y-%m-%d'), 'category': 'Geral',
+            'date': agendado.strftime('%Y-%m-%d'), 'category': 'Geral', 'source_type': 'pending',
         })
 
     def test_gasto_agendado_com_categoria_de_a_mostra_o_nome(self):
@@ -158,7 +158,7 @@ class RelatorioAvancadoTests(RelatoriosComRelacoesDeBTestCase):
 
         self.assertEqual(gasto, {
             'description': 'Mercado A', 'amount': '500.00',
-            'date': agendado.strftime('%Y-%m-%d'), 'category': 'Mercado A',
+            'date': agendado.strftime('%Y-%m-%d'), 'category': 'Mercado A', 'source_type': 'pending',
         })
 
     def gasto_que_se_repete(self, dono):
@@ -175,7 +175,7 @@ class RelatorioAvancadoTests(RelatoriosComRelacoesDeBTestCase):
 
         self.assertEqual(gasto, {
             'description': 'Geral', 'amount': '300.00',
-            'date': previsto.strftime('%Y-%m-%d'), 'category': 'Geral',
+            'date': previsto.strftime('%Y-%m-%d'), 'category': 'Geral', 'source_type': 'recurring',
         })
 
     def test_gasto_que_se_repete_com_categoria_de_a_mostra_o_nome(self):
@@ -183,7 +183,7 @@ class RelatorioAvancadoTests(RelatoriosComRelacoesDeBTestCase):
 
         self.assertEqual(gasto, {
             'description': 'Mercado A', 'amount': '300.00',
-            'date': previsto.strftime('%Y-%m-%d'), 'category': 'Mercado A',
+            'date': previsto.strftime('%Y-%m-%d'), 'category': 'Mercado A', 'source_type': 'recurring',
         })
 
     def categoria_sensivel(self, dono):
@@ -210,4 +210,7 @@ class RelatorioAvancadoTests(RelatoriosComRelacoesDeBTestCase):
 
         self.assertNotIn('Aluguel B', str(dados))
         # Só a categoria própria de A conta como gasto fixo
-        self.assertEqual(dados['fixed_vs_variable'], {'fixed': '30.00', 'variable': '100.00', 'total': '130.00'})
+        self.assertEqual(
+            dados['fixed_vs_variable'],
+            {'fixed': '30.00', 'variable': '100.00', 'total': '130.00', 'basis': 'keywords', 'is_historical_fallback': False},
+        )

@@ -54,3 +54,14 @@ class PdfSemContaTests(RelatoriosTestCase):
             '50': '05/03/2026', '130': 'Despesa', '180': '', '300': 'Mercado A', '450': 'R$ 12.34',
         })
         self.assertEqual(com_conta['180'], 'Corrente A')
+
+    def test_pdf_nao_duplica_pagamento_de_fatura_nem_inclui_pendente_no_total(self):
+        self.lancar('CREDIT_CARD', '100.00', date(2026, 3, 10), category=self.a.despesa)
+        self.lancar('INVOICE_PAYMENT', '100.00', date(2026, 3, 15))
+        self.lancar('EXPENSE', '200.00', date(2026, 3, 18), status='PENDING', category=self.a.despesa)
+
+        texto = texto_do_pdf(self.exportar())
+
+        # Despesa no PDF: R$ 12,34 (Sem conta) + R$ 100,00 (CREDIT_CARD) = R$ 112,34
+        self.assertIn('(Total Despesas: R$ 112.34) Tj', texto)
+        self.assertIn('(Total Receitas: R$ 56.78) Tj', texto)
