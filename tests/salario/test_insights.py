@@ -255,3 +255,17 @@ class InsightsGatilhosECooldownTests(SalarioTestCase):
         self.client.force_authenticate(user=self.a.usuario)
         resp = self.client.post(URL_INSIGHTS_APPLY, {'insight_id': id_de_b}, format='json')
         self.assertEqual(resp.status_code, 400)
+
+    def test_ponto_fora_da_curva_de_25k_nao_dispara_falso_alerta_de_estouro(self):
+        # 2 meses equilibrados com gastos normais e 1 compra extraordinária isolada de 25k
+        for m in (9, 10):
+            receita(self.a, '4000.00', date(2026, m, 5))
+            despesa(self.a, '1900.00', date(2026, m, 10), self.casa)
+            despesa(self.a, '1100.00', date(2026, m, 12), self.lazer)
+        despesa(self.a, '25000.00', date(2026, 10, 20), self.lazer, description='Compra pontual')
+
+        resp = self.client.get(URL_INSIGHTS)
+        self.assertEqual(resp.status_code, 200)
+        tipos = [i['type'] for i in resp.data['items']]
+        self.assertNotIn('persistent_overshoot', tipos)
+        self.assertNotIn('rebalance_pair', tipos)

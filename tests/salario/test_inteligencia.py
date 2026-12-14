@@ -1,10 +1,12 @@
 """
 Testes do Motor do Modelo Personalizado Inteligente ("Sob medida"):
-- Cold-start com e sem respostas, e detecção automática de sinais existentes.
-- Histórico real (cenários A/B/C/D), Glide Path, 3 ritmos e piso anti-burnout.
+- Elegibilidade por histórico real (>= 2 meses completos; sem inventar dados no 0/1 mês).
+- Precisão crescente de 2 a 6 meses fechados (`medium`, `high`, `very_high`).
+- Separação automática de gastos fora da curva (ex.: R$ 25.000) e ganhos extras pontuais.
+- Cenários reais A/B/C/D, Glide Path, 3 ritmos e piso anti-burnout.
 - Conta VOUCHER vinculada via extra_accounts + CategoriaNaParte.conta.
 - Meta ativa sem cofrinho (SALARIO-05) e meta com cofrinho.
-- Aplicação atômica (plano + contas extras + mapa de categorias + origem/ritmo).
+- Aplicação atômica e recusa com 400 quando histórico for insuficiente.
 - Isolamento multi-usuário (AD-010) e copy sem travessão.
 """
 from datetime import date
@@ -14,87 +16,151 @@ from accounts.models import Account
 from api.models import TravaDePlano
 from core import travas
 from goals.models import Goal
-from salario.models import CategoriaNaParte, GestaoDoSalario, ORIGEM_SOB_MEDIDA, ParteDoPlano
+from salario.models import CategoriaNaParte, ORIGEM_SOB_MEDIDA
 from tests.permissoes.base import fechar, liberacao_de_testes
-from transactions.models import Category, ClasseDeDespesa, RecurringTransaction, Transaction
+from transactions.models import Category, RecurringTransaction, Transaction
 
 from .base import SalarioTestCase, despesa, hoje_em, receita
 
 URL_PREVIEW = '/api/salary/smart-plan/preview/'
 URL_APPLY = '/api/salary/smart-plan/apply/'
-URL_PLANO = '/api/salary/plan/'
 
 
 def soma_percentuais(parts):
     return sum((Decimal(p['value']) for p in parts if p['rule_type'] == 'PERCENT'), Decimal('0.00'))
 
 
-class SmartPlanColdStartTests(SalarioTestCase):
+class SmartPlanElegibilidadeEOutliersTests(SalarioTestCase):
 
     def setUp(self):
         super().setUp()
         relogio = hoje_em(2026, 11, 15)
         relogio.start()
         self.addCleanup(relogio.stop)
+        self.casa = Category.objects.get(user=self.a.usuario, name='Casa', type='EXPENSE', parent__isnull=True)
+        self.comida = Category.objects.get(user=self.a.usuario, name='Comida', type='EXPENSE', parent__isnull=True)
+        self.lazer = Category.objects.get(user=self.a.usuario, name='Lazer', type='EXPENSE', parent__isnull=True)
 
-    def test_usuario_sem_historico_pede_cold_start_mas_ja_detecta_metas_e_voucher(self):
-        Account.objects.create(user=self.a.usuario, name='VA Alelo', type='VOUCHER', balance=Decimal('600.00'))
-        Goal.objects.filter(pk=self.a.viagem.pk).update(target_date=date(2027, 5, 15))
+    def test_sem_historico_ou_com_apenas_1_mes_nao_libera_e_recusa_apply(self):
+        # 0 meses completos -> inelegível, 0 potes, falta 2 meses
+        resp0 = self.client.post(URL_PREVIEW, {}, format='json')
+        self.assertEqual(resp0.status_code, 200, resp0.data)
+        self.assertFalse(resp0.data['eligible'])
+        self.assertEqual(resp0.data['min_months_required'], 2)
+        self.assertEqual(resp0.data['months_remaining'], 2)
+        self.assertEqual(resp0.data['source'], 'insufficient_history')
+        self.assertEqual(resp0.data['confidence'], 'insufficient')
+        self.assertFalse(resp0.data['needs_cold_start'])
+        self.assertEqual(resp0.data['parts'], [])
+        for bullet in resp0.data['diagnosis']['bullets']:
+            self.assertNotIn('—', bullet)
 
-        resp = self.client.post(URL_PREVIEW, {}, format='json')
+        # Apply deve recusar com 400 antes de inventar potes
+        app0 = self.client.post(URL_APPLY, {'pace': 'equilibrado'}, format='json')
+        self.assertEqual(app0.status_code, 400)
+
+        # 1 mês completo -> ainda inelegível (falta 1 mês)
+        receita(self.a, '4500.00', date(2026, 10, 5))
+        despesa(self.a, '2000.00', date(2026, 10, 10), self.casa)
+        resp1 = self.client.post(URL_PREVIEW, {}, format='json')
+        self.assertEqual(resp1.status_code, 200, resp1.data)
+        self.assertFalse(resp1.data['eligible'])
+        self.assertEqual(resp1.data['months_remaining'], 1)
+        self.assertEqual(resp1.data['diagnosis']['months_analyzed'], 1)
+        self.assertEqual(resp1.data['parts'], [])
+
+    def test_precisao_cresce_de_2_para_3_e_6_meses_de_historico(self):
+        for m in (9, 10):
+            receita(self.a, '5000.00', date(2026, m, 5))
+            despesa(self.a, '2400.00', date(2026, m, 10), self.casa)
+            despesa(self.a, '800.00', date(2026, m, 15), self.lazer)
+
+        r2 = self.client.post(URL_PREVIEW, {}, format='json')
+        self.assertTrue(r2.data['eligible'])
+        self.assertEqual(r2.data['confidence'], 'medium')
+        self.assertEqual(r2.data['diagnosis']['months_analyzed'], 2)
+
+        receita(self.a, '5000.00', date(2026, 8, 5))
+        despesa(self.a, '2400.00', date(2026, 8, 10), self.casa)
+        despesa(self.a, '800.00', date(2026, 8, 15), self.lazer)
+        r3 = self.client.post(URL_PREVIEW, {}, format='json')
+        self.assertEqual(r3.data['confidence'], 'high')
+        self.assertEqual(r3.data['diagnosis']['months_analyzed'], 3)
+
+        for m in (5, 6, 7):
+            receita(self.a, '5000.00', date(2026, m, 5))
+            despesa(self.a, '2400.00', date(2026, m, 10), self.casa)
+            despesa(self.a, '800.00', date(2026, m, 15), self.lazer)
+        r6 = self.client.post(URL_PREVIEW, {}, format='json')
+        self.assertEqual(r6.data['confidence'], 'very_high')
+        self.assertEqual(r6.data['diagnosis']['months_analyzed'], 6)
+
+    def test_ponto_fora_da_curva_25k_e_ganho_extra_nao_distorcem_o_plano(self):
+        # 3 meses com rotina de R$ 5.000/mês e gastos normais, mais 1 gasto pontual de R$ 25.000 e 1 bônus de R$ 15.000
+        for m in (8, 9, 10):
+            receita(self.a, '5000.00', date(2026, m, 5), description=f'Salário {m}')
+            despesa(self.a, '2200.00', date(2026, m, 10), self.casa, description=f'Aluguel {m}')
+            despesa(self.a, '300.00', date(2026, m, 12), self.comida, description=f'Mercado {m}')
+            despesa(self.a, '150.00', date(2026, m, 18), self.lazer, description=f'Lazer 1 {m}')
+            despesa(self.a, '50.00', date(2026, m, 22), self.lazer, description=f'Lazer 2 {m}')
+
+        outros_cat = Category.objects.create(user=self.a.usuario, name='Veículos', type='EXPENSE')
+        despesa(self.a, '25000.00', date(2026, 10, 25), outros_cat, description='Compra carro à vista')
+        receita(self.a, '15000.00', date(2026, 9, 20), description='Bônus anual')
+
+        resp = self.client.post(URL_PREVIEW, {'pace': 'equilibrado'}, format='json')
         self.assertEqual(resp.status_code, 200, resp.data)
         data = resp.data
-        self.assertEqual(data['source'], 'cold_start')
-        self.assertTrue(data['needs_cold_start'])
-        self.assertEqual(data['diagnosis']['active_goals_count'], 1)
-        self.assertGreater(Decimal(data['diagnosis']['active_goals_monthly_needed']), Decimal('0.00'))
+        self.assertTrue(data['eligible'])
+        self.assertEqual(data['diagnosis']['monthly_income'], '5000.00')
+        self.assertEqual(data['diagnosis']['income_stability'], 'stable')
+        # Não caiu no cenário A de aperto/dívidas por causa da compra pontual de 25k
+        nomes = [p['name'] for p in data['parts']]
+        self.assertNotIn('Quitar dívidas', nomes)
         self.assertEqual(soma_percentuais(data['parts']), Decimal('100.00'))
-        self.assertGreaterEqual(len(data['parts']), 3)
-        self.assertLessEqual(len(data['parts']), 5)
-        # Copy sem travessão (alinhamento #116)
-        for bullet in data['diagnosis']['bullets']:
-            self.assertNotIn('—', bullet)
-        for part in data['parts']:
-            self.assertNotIn('—', part['reason'])
 
-    def test_cold_start_cenarios_divida_variavel_e_investimento(self):
-        # Cenário A: Dívidas
-        r_div = self.client.post(URL_PREVIEW, {
-            'monthly_income': '4000.00',
-            'cold_start': {'priority': 'debt', 'income_stability': 'stable', 'fixed_weight': 'high'},
-        }, format='json')
-        self.assertEqual(r_div.status_code, 200, r_div.data)
-        nomes_div = [p['name'] for p in r_div.data['parts']]
-        self.assertIn('Quitar dívidas', nomes_div)
-        self.assertIn('Fôlego inicial', nomes_div)
-        self.assertEqual(soma_percentuais(r_div.data['parts']), Decimal('100.00'))
-        pote_dia = next(p for p in r_div.data['parts'] if p['role'] == 'lifestyle')
-        self.assertGreaterEqual(Decimal(pote_dia['value']), Decimal('6.00'))
+        outliers = data['diagnosis']['outliers']
+        self.assertEqual(outliers['excluded_expenses_count'], 1)
+        self.assertEqual(outliers['excluded_expenses_total'], '25000.00')
+        self.assertEqual(outliers['excluded_expenses_sample'][0]['description'], 'Compra carro à vista')
+        self.assertEqual(outliers['excluded_incomes_count'], 1)
+        self.assertEqual(outliers['excluded_incomes_total'], '15000.00')
 
-        # Cenário B: Renda variável
-        r_var = self.client.post(URL_PREVIEW, {
-            'monthly_income': '5000.00',
-            'cold_start': {'priority': 'emergency', 'income_stability': 'variable', 'fixed_weight': 'low'},
-        }, format='json')
+    def test_cenarios_reais_deficit_renda_variavel_e_reserva_completa(self):
+        # Cenário B: renda variável (jun..out variando >20%)
+        rendas_var = [(6, '2200.00'), (7, '5800.00'), (8, '2600.00'), (9, '6200.00'), (10, '3000.00')]
+        for m, val in rendas_var:
+            receita(self.a, val, date(2026, m, 5))
+            despesa(self.a, '1600.00', date(2026, m, 10), self.casa)
+            despesa(self.a, '400.00', date(2026, m, 15), self.lazer)
+
+        r_var = self.client.post(URL_PREVIEW, {}, format='json')
         self.assertEqual(r_var.status_code, 200, r_var.data)
         nomes_var = [p['name'] for p in r_var.data['parts']]
         self.assertIn('Colchão de renda', nomes_var)
-        self.assertIn('Reserva de emergência', nomes_var)
         self.assertEqual(r_var.data['diagnosis']['emergency_reserve_target_months'], 6)
-        self.assertEqual(soma_percentuais(r_var.data['parts']), Decimal('100.00'))
 
-        # Cenário D: Reserva pronta + Investir
+        # Cenário D: reserva pronta (>= 6 meses mesmo em variável) + conta investimento
         Account.objects.create(user=self.a.usuario, name='XP', type='INVESTMENT', balance=Decimal('1000.00'))
-        Account.objects.filter(pk=self.a.poupanca.pk).update(balance=Decimal('30000.00'))
-        r_inv = self.client.post(URL_PREVIEW, {
-            'monthly_income': '5000.00',
-            'cold_start': {'priority': 'invest', 'income_stability': 'stable', 'fixed_weight': 'low'},
-        }, format='json')
-        self.assertEqual(r_inv.status_code, 200, r_inv.data)
+        Account.objects.filter(pk=self.a.poupanca.pk).update(balance=Decimal('40000.00'))
+        r_inv = self.client.post(URL_PREVIEW, {}, format='json')
         pote_inv = next(p for p in r_inv.data['parts'] if p['role'] == 'investments')
         self.assertEqual(pote_inv['destination_type'], 'ACCOUNT')
         self.assertEqual(pote_inv['destination_name'], 'XP')
-        self.assertEqual(soma_percentuais(r_inv.data['parts']), Decimal('100.00'))
+
+        # Cenário A: déficit recorrente (>= 98% gasto)
+        Transaction.objects.filter(user=self.a.usuario).delete()
+        Account.objects.filter(pk=self.a.poupanca.pk).update(balance=Decimal('0.00'))
+        for m in (8, 9, 10):
+            receita(self.a, '4000.00', date(2026, m, 5))
+            despesa(self.a, '3100.00', date(2026, m, 10), self.casa)
+            despesa(self.a, '900.00', date(2026, m, 15), self.lazer)
+        r_def = self.client.post(URL_PREVIEW, {}, format='json')
+        nomes_def = [p['name'] for p in r_def.data['parts']]
+        self.assertIn('Quitar dívidas', nomes_def)
+        self.assertIn('Fôlego inicial', nomes_def)
+        pote_dia = next(p for p in r_def.data['parts'] if p['role'] == 'lifestyle')
+        self.assertGreaterEqual(Decimal(pote_dia['value']), Decimal('6.00'))
 
 
 class SmartPlanHistoricoEAplicacaoTests(SalarioTestCase):
