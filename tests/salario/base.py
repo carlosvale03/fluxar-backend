@@ -14,7 +14,8 @@ from unittest import mock
 from rest_framework.test import APITestCase
 
 from accounts.models import Account
-from api.models import User
+from api.models import TravaDePlano, User
+from core import travas
 from goals.models import Goal
 from reports import regras
 from salario import padroes, planejamento
@@ -130,6 +131,9 @@ class SalarioTestCase(APITestCase):
     """Usuários A (`self.a`) e B (`self.b`), com o cliente autenticado como A."""
 
     def setUp(self):
+        TravaDePlano.objects.all().delete()
+        travas.invalidar()
+        self.addCleanup(travas.invalidar)
         self.a = criar_dados('A')
         self.b = criar_dados('B')
         self.client.force_authenticate(user=self.a.usuario)
