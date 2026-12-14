@@ -15,8 +15,7 @@ from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
-from django.db.models import Sum
-from django.db.models.functions import Coalesce, TruncMonth
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
@@ -35,6 +34,7 @@ from .models import (
     CONTA, CONTA_DO_SALARIO, DISPENSAVEL, ESSENCIAL, META, PERCENTUAL,
     CategoriaNaParte, SugestaoDispensada,
 )
+from .outliers import filtrar_outliers_despesas, filtrar_outliers_receitas
 from .serializers import meta_disponivel
 
 logger = logging.getLogger(__name__)
@@ -166,46 +166,79 @@ def _coletar_candidatos(usuario, gestao=None, partes=None):
     )
     partes_com_categoria = set(mapa_cat.values())
 
-    # Q2: Receitas dos últimos 4 meses fechados (fora VOUCHER)
+    # Q2: Receitas individuais dos últimos 4 meses fechados (fora VOUCHER, com filtro de ganhos extras)
     cats_salario = plano.categorias_de_salario(usuario, gestao)
-    rec_rows = list(
+    meses_4_set = set(meses_4)
+    rec_txs = list(
         regras.receitas(usuario, ini_4m, fim_4m)
         .exclude(account__type='VOUCHER')
-        .annotate(m=TruncMonth('date'))
-        .values('m', 'category_id')
-        .order_by()
-        .annotate(total=Sum('amount'))
+        .values(
+            'id', 'amount', 'description', 'date',
+            'category_id', 'category__name', 'recurring_source_id',
+        )
     )
-    rec_sal = {m: ZERO for m in meses_4}
-    rec_all = {m: ZERO for m in meses_4}
-    for row in rec_rows:
-        k = (row['m'].year, row['m'].month)
-        if k not in rec_all:
+    txs_sal = []
+    txs_all = []
+    for tx in rec_txs:
+        k = (tx['date'].year, tx['date'].month)
+        if k not in meses_4_set:
             continue
-        val = row['total'] or ZERO
-        rec_all[k] += val
-        if row['category_id'] in cats_salario:
-            rec_sal[k] += val
-    usa_sal = any(rec_sal[m] > ZERO for m in meses_4)
-    renda_mes = rec_sal if usa_sal else rec_all
+        item = {
+            'id': tx['id'],
+            'amount': tx['amount'] or ZERO,
+            'description': tx['description'],
+            'date': tx['date'],
+            'month_key': k,
+            'category_id': tx['category_id'],
+            'category_name': tx['category__name'],
+            'recurring_source_id': tx['recurring_source_id'],
+        }
+        txs_all.append(item)
+        if tx['category_id'] in cats_salario:
+            txs_sal.append(item)
+    usa_sal = any(t['amount'] > ZERO for t in txs_sal)
+    res_rec = filtrar_outliers_receitas(txs_sal if usa_sal else txs_all, meses_4)
+    renda_mes = res_rec['por_mes_limpo']
 
-    # Q3: Despesas dos últimos 3 meses fechados por (categoria raiz, ano, mes)
-    desp_rows = list(
+    # Q3: Despesas individuais dos últimos 3 meses fechados (com filtro de pontos fora da curva)
+    meses_3_set = set(meses_3)
+    desp_txs_raw = list(
         regras.despesas(usuario, ini_3m, fim_4m)
-        .annotate(categoria_principal=Coalesce('category__parent_id', 'category_id'))
-        .values('categoria_principal', 'report_date__year', 'report_date__month')
-        .order_by()
-        .annotate(total=Sum('amount'))
+        .annotate(
+            categoria_principal=Coalesce('category__parent_id', 'category_id'),
+            categoria_nome=Coalesce('category__parent__name', 'category__name'),
+        )
+        .values(
+            'id', 'amount', 'description', 'report_date',
+            'categoria_principal', 'categoria_nome',
+            'account__type', 'recurring_source_id', 'is_installment',
+        )
     )
+    desp_txs = []
+    for tx in desp_txs_raw:
+        m_key = (tx['report_date'].year, tx['report_date'].month)
+        if m_key not in meses_3_set:
+            continue
+        desp_txs.append({
+            'id': tx['id'],
+            'amount': tx['amount'] or ZERO,
+            'description': tx['description'],
+            'date': tx['report_date'],
+            'month_key': m_key,
+            'category_id': tx['categoria_principal'],
+            'category_name': tx['categoria_nome'],
+            'account_type': tx['account__type'],
+            'recurring_source_id': tx['recurring_source_id'],
+            'is_installment': tx['is_installment'],
+        })
+    res_desp = filtrar_outliers_despesas(desp_txs, res_rec['base_income'])
     gasto_pote_mes = {}
     gasto_total_mes = {m: ZERO for m in meses_3}
-    for row in desp_rows:
-        m_key = (row['report_date__year'], row['report_date__month'])
-        if m_key not in gasto_total_mes:
-            continue
-        val = row['total'] or ZERO
+    for tx in res_desp['limpas']:
+        m_key = tx['month_key']
+        val = tx['amount']
         gasto_total_mes[m_key] += val
-        parte_id = mapa_cat.get(row['categoria_principal'])
+        parte_id = mapa_cat.get(tx['category_id'])
         if parte_id is not None:
             gasto_pote_mes[(parte_id, m_key)] = gasto_pote_mes.get((parte_id, m_key), ZERO) + val
 
@@ -240,7 +273,7 @@ def _coletar_candidatos(usuario, gestao=None, partes=None):
     )
     meses_reserva = (reserva_liquida / custo_vida_3m) if custo_vida_3m > ZERO else ZERO
     meta_meses_reserva = Decimal('6') if (
-        gestao.perfil_cold_start and gestao.perfil_cold_start.get('income_stability') == 'variable'
+        res_rec['income_stability'] == 'variable' or any('colchao' in normalizar(p.nome) for p in partes)
     ) else Decimal('3')
 
     # Desvios por pote nos 2 últimos meses fechados (histerese de 2 meses!)

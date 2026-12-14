@@ -574,7 +574,7 @@ class MonthPlanAccountsView(APIView):
 class SmartPlanPreviewView(APIView):
     """
     `POST /salary/smart-plan/preview/`: calcula o plano Sob medida em tempo real
-    (com histórico ou cold-start) sem gravar nada no banco.
+    sobre histórico real (>= 2 meses), sem gravar nada no banco.
     """
     permission_classes = PERMISSOES
 
@@ -584,7 +584,6 @@ class SmartPlanPreviewView(APIView):
             request.user,
             pace=dados['pace'],
             monthly_income=dados['monthly_income'],
-            cold_start=dados['cold_start'],
         ))
 
 
@@ -601,7 +600,6 @@ class SmartPlanApplyView(APIView):
             request.user,
             pace=dados['pace'],
             monthly_income=dados['monthly_income'],
-            cold_start=dados['cold_start'],
             parts_override=dados['parts_override'],
             request=request,
         )

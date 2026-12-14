@@ -401,13 +401,6 @@ def conferir_mes(dados, planejaveis):
         raise serializers.ValidationError({'detail': MES_NAO_PLANEJAVEL})
 
 
-class ColdStartSerializer(serializers.Serializer):
-    """As 3 perguntas rápidas para montar o plano Sob medida sem histórico."""
-    priority = serializers.ChoiceField(choices=['debt', 'emergency', 'goals', 'invest'])
-    income_stability = serializers.ChoiceField(choices=['stable', 'mixed', 'variable'])
-    fixed_weight = serializers.ChoiceField(choices=['low', 'medium', 'high'])
-
-
 class SmartPlanPreviewSerializer(serializers.Serializer):
     """Entrada do `POST /salary/smart-plan/preview/`."""
     pace = serializers.ChoiceField(
@@ -418,7 +411,6 @@ class SmartPlanPreviewSerializer(serializers.Serializer):
         max_digits=12, decimal_places=2, required=False, allow_null=True, default=None,
         validators=[validar_valor_positivo],
     )
-    cold_start = ColdStartSerializer(required=False, allow_null=True, default=None)
 
 
 class SmartPlanApplySerializer(SmartPlanPreviewSerializer):
