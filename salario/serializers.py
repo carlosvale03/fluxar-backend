@@ -431,3 +431,24 @@ class SmartPlanApplySerializer(SmartPlanPreviewSerializer):
         if ('year' in attrs) != ('month' in attrs):
             raise serializers.ValidationError({'detail': 'Informe year e month juntos.'})
         return attrs
+
+
+class InsightApplySerializer(serializers.Serializer):
+    """Entrada do `POST /salary/insights/apply/`."""
+    insight_id = serializers.CharField(max_length=160)
+    scope = serializers.ChoiceField(
+        choices=['plan_only', 'plan_and_current_month'],
+        required=False, default='plan_and_current_month',
+    )
+    year = serializers.IntegerField(min_value=2000, max_value=9999, required=False)
+    month = serializers.IntegerField(min_value=1, max_value=12, required=False)
+
+    def validate(self, attrs):
+        if ('year' in attrs) != ('month' in attrs):
+            raise serializers.ValidationError({'detail': 'Informe year e month juntos.'})
+        return attrs
+
+
+class InsightDismissSerializer(serializers.Serializer):
+    """Entrada do `POST /salary/insights/dismiss/`."""
+    insight_id = serializers.CharField(max_length=160)

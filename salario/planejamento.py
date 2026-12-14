@@ -567,7 +567,19 @@ def montar(usuario, ano, mes):
     for parte in partes:
         das_categorias = [linha for linha in linhas if linha['parte'] == parte.pk]
         previsto = sum((linha['previsto'] for linha in das_categorias), ZERO)
+        media_historica = sum((linha['media']['average'] for linha in das_categorias), ZERO)
         valor = valores.get(parte.pk)
+        if valor is not None and valor > ZERO and media_historica > ZERO:
+            adherence_delta = valor - media_historica
+            if media_historica > valor * Decimal('1.15'):
+                adherence_status = 'tight'
+            elif media_historica < valor * Decimal('0.80'):
+                adherence_status = 'slack'
+            else:
+                adherence_status = 'aligned'
+        else:
+            adherence_delta = None
+            adherence_status = None
         corpo_das_partes.append({
             'id': str(parte.pk),
             'name': parte.nome,
@@ -575,6 +587,10 @@ def montar(usuario, ano, mes):
             'forecast_total': dinheiro(previsto),
             'free': dinheiro(valor - previsto) if valor is not None else None,
             'excess': dinheiro(max(ZERO, previsto - valor)) if valor is not None else None,
+            # Aderência do pote à média real de 3 meses (0 queries extras)
+            'historical_average': dinheiro(media_historica),
+            'adherence_status': adherence_status,
+            'adherence_delta': dinheiro(adherence_delta) if adherence_delta is not None else None,
             # As contas do pote e o que as divisões das entradas do mês já
             # transferiram para ele ou descontaram dele pelas saídas (AD-065, AD-066)
             'accounts': plano.contas_em_json(parte),

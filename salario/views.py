@@ -19,14 +19,15 @@ from core.travas import RecursoLiberado
 from core.valores import dinheiro
 from reports import regras
 
-from . import divisao, entradas, inteligencia, padroes, planejamento, plano
+from . import divisao, entradas, insights, inteligencia, padroes, planejamento, plano
 from .calculo import dividir
 from .models import CategoriaNaParte, DivisaoDoSalario, GastoPlanejado
 from .modelos import MODELOS, REGRA_DOS_MODELOS
 from .referencias import referencias
 from .serializers import (
     SEM_PLANO_DE_DIVISAO, CategoryPartBulkSerializer, CategoryPartSerializer, DivisionCreateSerializer, DivisionPreviewSerializer,
-    ForecastSerializer, IncomeDestinationSerializer, MonthIncomesSerializer, MonthPlanSerializer, MonthQuerySerializer, MonthSerializer, PlannedExpenseSerializer,
+    ForecastSerializer, IncomeDestinationSerializer, InsightApplySerializer, InsightDismissSerializer, MonthIncomesSerializer,
+    MonthPlanSerializer, MonthQuerySerializer, MonthSerializer, PlannedExpenseSerializer,
     MonthAccountsSerializer, PlanSerializer, RepeatSerializer, SalaryCategoriesSerializer, SimulateSerializer,
     SmartPlanApplySerializer, SmartPlanPreviewSerializer, conferir_mes, conferir_soma,
 )
@@ -330,6 +331,40 @@ class CategoryPartsBulkView(APIView):
         return Response(corpo)
 
 
+class SalaryInsightsView(APIView):
+    """`GET /salary/insights/`: sugestões de recalibração aprendidas pelo motor contínuo."""
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def get(self, request):
+        return Response(insights.listar_insights(request.user))
+
+
+class SalaryInsightApplyView(APIView):
+    """
+    `POST /salary/insights/apply/`: aplica uma sugestão de recalibração em 1 clique,
+    recalculada server-side preservando os IDs das partes e o mapa de categorias.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def post(self, request):
+        dados = validar(InsightApplySerializer, request)
+        corpo = insights.aplicar_insight(request.user, dados['insight_id'], scope=dados['scope'])
+        if 'year' in dados and 'month' in dados:
+            mp = planejamento.montar(request.user, dados['year'], dados['month'])
+            mp['insights'] = corpo['insights']
+            corpo['month_plan'] = mp
+        return Response(corpo)
+
+
+class SalaryInsightDismissView(APIView):
+    """`POST /salary/insights/dismiss/`: dispensa uma sugestão com cooldown de 60 dias."""
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def post(self, request):
+        dados = validar(InsightDismissSerializer, request)
+        return Response(insights.dispensar_insight(request.user, dados['insight_id']))
+
+
 class CategoryPartsAcceptSuggestionsView(APIView):
     """
     `POST /salary/category-parts/accept-suggestions/`: grava o pote sugerido
@@ -375,15 +410,21 @@ class MonthPlanView(ParametrosConhecidosMixin, APIView):
     def get(self, request):
         serializer = MonthQuerySerializer(data=request.query_params)
         serializer.is_valid(raise_exception=True)
-        incluir = request.query_params.get('include')
-        if incluir not in (None, '', 'undoable_divisions'):
-            raise ValidationError({'include': ['Valor inválido. Use undoable_divisions.']})
+        incluir_bruto = request.query_params.get('include') or ''
+        tokens = [t.strip() for t in incluir_bruto.split(',') if t.strip()]
+        permitidos = {'undoable_divisions', 'insights'}
+        desconhecidos = [t for t in tokens if t not in permitidos]
+        if desconhecidos:
+            raise ValidationError({'include': ['Valor inválido. Use undoable_divisions e/ou insights.']})
+        incluir = set(tokens)
         ano, mes = regras.mes_atual()
         ano = serializer.validated_data.get('year', ano)
         mes = serializer.validated_data.get('month', mes)
         corpo = planejamento.montar(request.user, ano, mes)
-        if incluir == 'undoable_divisions':
+        if 'undoable_divisions' in incluir:
             corpo['undoable_divisions'] = [divisao.divisao_em_json(r) for r in divisao.desfaziveis(request.user)]
+        if 'insights' in incluir:
+            corpo['insights'] = insights.listar_insights(request.user)
         return Response(corpo)
 
     def put(self, request):
@@ -601,3 +642,37 @@ class SmartPlanApplyView(APIView):
         if 'year' in dados and 'month' in dados:
             corpo['month_plan'] = planejamento.montar(request.user, dados['year'], dados['month'])
         return Response(corpo)
+
+
+class SalaryInsightsView(APIView):
+    """`GET /salary/insights/`: sugestões de recalibração aprendidas pelo motor contínuo."""
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def get(self, request):
+        return Response(insights.listar_insights(request.user))
+
+
+class SalaryInsightApplyView(APIView):
+    """
+    `POST /salary/insights/apply/`: aplica uma sugestão de recalibração em 1 clique,
+    recalculada server-side preservando os IDs das partes e o mapa de categorias.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def post(self, request):
+        dados = validar(InsightApplySerializer, request)
+        corpo = insights.aplicar_insight(request.user, dados['insight_id'], scope=dados['scope'])
+        if 'year' in dados and 'month' in dados:
+            mp = planejamento.montar(request.user, dados['year'], dados['month'])
+            mp['insights'] = corpo['insights']
+            corpo['month_plan'] = mp
+        return Response(corpo)
+
+
+class SalaryInsightDismissView(APIView):
+    """`POST /salary/insights/dismiss/`: dispensa uma sugestão com cooldown de 60 dias."""
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def post(self, request):
+        dados = validar(InsightDismissSerializer, request)
+        return Response(insights.dispensar_insight(request.user, dados['insight_id']))
