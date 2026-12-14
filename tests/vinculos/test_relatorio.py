@@ -38,8 +38,8 @@ class RelatorioTestCase(VinculosTestCase):
         vincular(ida, cinema)
         return cinema, ida
 
-    def grupo(self, categoria, total, *puxados):
-        return {
+    def grupo(self, categoria, total, *puxados, principals_total=None, dependents_count=None):
+        dados = {
             'category_id': str(categoria.pk), 'category_name': categoria.name, 'color': categoria.color,
             'total': total,
             'pulled': [
@@ -47,6 +47,11 @@ class RelatorioTestCase(VinculosTestCase):
                 for c, valor in puxados
             ],
         }
+        if principals_total is not None:
+            dados['principals_total'] = principals_total
+        if dependents_count is not None:
+            dados['dependents_count'] = dependents_count
+        return dados
 
 
 class AgrupamentoTests(RelatorioTestCase):
@@ -57,7 +62,12 @@ class AgrupamentoTests(RelatorioTestCase):
 
         dados = self.relatorio(SETEMBRO)
 
-        self.assertEqual(dados['groups'], [self.grupo(self.a.lazer, '180.00', (self.a.transporte, '180.00'))])
+        self.assertEqual(
+            dados['groups'],
+            [self.grupo(self.a.lazer, '180.00', (self.a.transporte, '180.00'), principals_total='150.00', dependents_count=3)],
+        )
+        self.assertEqual(dados['total_pulled'], '180.00')
+        self.assertEqual(dados['period_total_expense'], '330.00')
         self.assertEqual(dados['period'], {'start_date': '2026-09-01', 'end_date': '2026-09-30'})
 
     def test_transporte_do_mes_seguinte_entra_no_mes_seguinte(self):
@@ -65,7 +75,8 @@ class AgrupamentoTests(RelatorioTestCase):
 
         self.assertEqual(self.relatorio(SETEMBRO)['groups'], [])
         self.assertEqual(
-            self.relatorio(OUTUBRO)['groups'], [self.grupo(self.a.lazer, '60.00', (self.a.transporte, '60.00'))],
+            self.relatorio(OUTUBRO)['groups'],
+            [self.grupo(self.a.lazer, '60.00', (self.a.transporte, '60.00'), principals_total='50.00', dependents_count=1)],
         )
 
     def test_sem_categoria_e_subcategoria_entram_pela_raiz(self):
@@ -112,13 +123,21 @@ class RegrasDeDespesaTests(RelatorioTestCase):
             with self.subTest(**parametros):
                 self.assertEqual(
                     self.relatorio(parametros)['groups'],
-                    [self.grupo(self.a.lazer, '40.00', (self.a.alimentacao, '40.00'))],
+                    [self.grupo(self.a.lazer, '40.00', (self.a.alimentacao, '40.00'), principals_total='50.00', dependents_count=1)],
                 )
 
+    def test_principal_pendente_nao_entra_no_relatorio_de_puxados(self):
+        cinema_pendente = despesa(self.a, 'Cinema pendente', '50.00', categoria=self.a.cinema, status='PENDING')
+        vincular(despesa(self.a, 'Estacionamento', '20.00', categoria=self.a.transporte), cinema_pendente)
+        self.assertEqual(self.relatorio(SETEMBRO)['groups'], [])
+
     def test_mes_sem_vinculos_devolve_grupos_vazios(self):
-        despesa(self.a, 'Mercado', '200.00', categoria=self.a.alimentacao)
+        despesa(self.a, 'Mercado', '200.00', dia=date(2026, 8, 12), categoria=self.a.alimentacao)
         dados = self.relatorio({'month': 8, 'year': 2026})
-        self.assertEqual(dados, {'groups': [], 'period': {'start_date': '2026-08-01', 'end_date': '2026-08-31'}})
+        self.assertEqual(dados, {
+            'groups': [], 'total_pulled': '0.00', 'period_total_expense': '200.00',
+            'period': {'start_date': '2026-08-01', 'end_date': '2026-08-31'},
+        })
 
     def test_vinculos_de_outro_usuario_nao_entram(self):
         cinema_b = despesa(self.b, 'Cinema B', '50.00', categoria=self.b.lazer)

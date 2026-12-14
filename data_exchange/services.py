@@ -72,10 +72,11 @@ class ExportService:
             category = categoria.name if categoria else "-"
             amount = f"R$ {tx.amount:,.2f}"
             
-            if tx.type == 'INCOME':
-                total_income += tx.amount
-            elif tx.type in ['EXPENSE', 'CREDIT_CARD', 'INVOICE_PAYMENT']:
-                total_expense += tx.amount
+            if not tx.is_balance_adjustment:
+                if tx.type == 'INCOME' and tx.status == 'COMPLETED':
+                    total_income += tx.amount
+                elif (tx.type == 'EXPENSE' and tx.status == 'COMPLETED') or tx.type == 'CREDIT_CARD':
+                    total_expense += tx.amount
                 
             p.drawString(x_coords[0], y, date)
             p.drawString(x_coords[1], y, type_[:18]) # Truncate to avoid overlap

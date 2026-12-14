@@ -32,6 +32,17 @@ def _categoria_do_usuario(user, campo):
         output_field=models.CharField(),
     )
 
+
+def _categoria_id_do_usuario(user):
+    """ID da categoria-pai (ou própria categoria) quando pertencem ao usuário."""
+    return Case(
+        When(category__user=user, then=Coalesce(
+            Case(When(category__parent__user=user, then=F('category__parent_id'))),
+            F('category_id'),
+        )),
+        output_field=models.UUIDField(),
+    )
+
 # "Sem classe" na divisão por classe (CLASSE-28)
 SEM_CLASSE_NOME = 'Sem classe'
 SEM_CLASSE_COR = '#94A3B8'
@@ -105,21 +116,43 @@ def gastos_puxados(user, start_date, end_date):
         regras.despesas(user, start_date, end_date)
         .filter(Q(principal__isnull=False) | Q(parent_transaction__principal__isnull=False))
         .annotate(da_principal=Coalesce('principal', 'parent_transaction__principal'))
-        .order_by().values('da_principal', 'category_id').annotate(total=Sum('amount'))
+        .order_by().values('da_principal', 'category_id')
+        .annotate(total=Sum('amount'), count=Count('id'))
     )
     linhas = list(dependentes)
-    categoria_da_principal = dict(
-        Transaction.objects.filter(user=user, pk__in={linha['da_principal'] for linha in linhas})
-        .values_list('pk', 'category_id')
+    principais_ids = {linha['da_principal'] for linha in linhas}
+    # Principais EXPENSE pendentes não puxam gastos efetivados no relatório
+    principais_validas = list(
+        Transaction.objects.filter(
+            Q(type='EXPENSE', status='COMPLETED') | Q(type='CREDIT_CARD'),
+            user=user, pk__in=principais_ids, is_balance_adjustment=False,
+        ).values('pk', 'category_id')
+    )
+    categoria_da_principal = {item['pk']: item['category_id'] for item in principais_validas}
+    totais_principais = dict(
+        Transaction.objects.filter(
+            user=user, is_balance_adjustment=False,
+        ).filter(
+            Q(pk__in=categoria_da_principal) | Q(parent_transaction_id__in=categoria_da_principal)
+        ).annotate(raiz_compra=Coalesce('parent_transaction_id', 'pk'))
+        .values('raiz_compra').annotate(total=Sum('amount')).values_list('raiz_compra', 'total')
     )
     raizes = _raizes_das_categorias(user)
 
     grupos = {}
     for linha in linhas:
-        de = raizes.get(categoria_da_principal.get(linha['da_principal']))
+        principal_pk = linha['da_principal']
+        if principal_pk not in categoria_da_principal:
+            continue
+        de = raizes.get(categoria_da_principal[principal_pk])
         para = raizes.get(linha['category_id'])
-        grupo = grupos.setdefault(de.pk if de else None, {'categoria': de, 'total': Decimal('0.00'), 'puxados': {}})
+        grupo = grupos.setdefault(de.pk if de else None, {
+            'categoria': de, 'total': Decimal('0.00'), 'puxados': {},
+            'principais_ids': set(), 'dependents_count': 0,
+        })
         grupo['total'] += linha['total']
+        grupo['dependents_count'] += linha['count']
+        grupo['principais_ids'].add(principal_pk)
         puxado = grupo['puxados'].setdefault(para.pk if para else None, {'categoria': para, 'total': Decimal('0.00')})
         puxado['total'] += linha['total']
 
@@ -138,6 +171,11 @@ def gastos_puxados(user, start_date, end_date):
         {
             **campos(grupo['categoria']),
             'total': dinheiro(grupo['total']),
+            'principals_total': dinheiro(sum(
+                (totais_principais.get(pid, Decimal('0.00')) for pid in grupo['principais_ids']),
+                Decimal('0.00'),
+            )),
+            'dependents_count': grupo['dependents_count'],
             'pulled': [
                 {**campos(puxado['categoria']), 'amount': dinheiro(puxado['total'])}
                 for puxado in sorted(grupo['puxados'].values(), key=ordem)
@@ -512,12 +550,14 @@ class ReportService:
         # 1. Agregação de Despesas, pelas regras comuns (REL-01 a REL-03)
         expense_by_category = []
         full_cat_expenses = regras.despesas(user, start_date, end_date).annotate(
+            effective_id=_categoria_id_do_usuario(user),
             effective_name=_categoria_do_usuario(user, 'name'),
             effective_color=_categoria_do_usuario(user, 'color')
-        ).values('effective_name', 'effective_color').annotate(total=Sum('amount')).order_by('-total')
+        ).values('effective_id', 'effective_name', 'effective_color').annotate(total=Sum('amount')).order_by('-total')
 
         for item in full_cat_expenses:
             expense_by_category.append({
+                'category_id': str(item['effective_id']) if item['effective_id'] else None,
                 'category_name': item['effective_name'] or 'Sem Categoria',
                 'amount': dinheiro(item['total']),
                 'color': item['effective_color'] or '#CBD5E1'
@@ -526,12 +566,14 @@ class ReportService:
         # 2. Agregação de Receitas, só as efetivadas (REL-05)
         income_by_category = []
         full_cat_incomes = regras.receitas(user, start_date, end_date).annotate(
+            effective_id=_categoria_id_do_usuario(user),
             effective_name=_categoria_do_usuario(user, 'name'),
             effective_color=_categoria_do_usuario(user, 'color')
-        ).values('effective_name', 'effective_color').annotate(total=Sum('amount')).order_by('-total')
+        ).values('effective_id', 'effective_name', 'effective_color').annotate(total=Sum('amount')).order_by('-total')
 
         for item in full_cat_incomes:
             income_by_category.append({
+                'category_id': str(item['effective_id']) if item['effective_id'] else None,
                 'category_name': item['effective_name'] or 'Sem Categoria',
                 'amount': dinheiro(item['total']),
                 'color': item['effective_color'] or '#CBD5E1'
@@ -556,8 +598,13 @@ class ReportService:
         (VINCULO-34, VINCULO-35).
         """
         start_date, end_date = ReportService._get_date_range(period_days, month, year)
+        grupos = gastos_puxados(user, start_date, end_date)
+        total_pulled = sum((Decimal(g['total']) for g in grupos), Decimal('0.00'))
+        period_total_expense = regras.total(regras.despesas(user, start_date, end_date))
         return {
-            'groups': gastos_puxados(user, start_date, end_date),
+            'groups': grupos,
+            'total_pulled': dinheiro(total_pulled),
+            'period_total_expense': dinheiro(period_total_expense),
             'period': {
                 'start_date': start_date.strftime('%Y-%m-%d'),
                 'end_date': end_date.strftime('%Y-%m-%d'),
@@ -1208,6 +1255,8 @@ class ReportService:
         return {
             'expense_by_tag': expense_by_tag,
             'income_by_tag': income_by_tag,
+            'unique_expense_total': dinheiro(regras.total(expenses)),
+            'unique_income_total': dinheiro(regras.total(incomes)),
             'period': {
                 'start_date': start_date.strftime('%Y-%m-%d'),
                 'end_date': end_date.strftime('%Y-%m-%d')

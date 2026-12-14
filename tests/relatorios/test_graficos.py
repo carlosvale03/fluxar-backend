@@ -62,7 +62,10 @@ class MesmasDespesasTests(GraficosTestCase):
         self.assertEqual(calendario['total_expense'], '180.00')
         dias = {dia['date']: dia['total_expenses'] for dia in calendario['days']}
         self.assertEqual(dias, {'2026-03-05': '100.00', '2026-03-10': '80.00'})
-        self.assertEqual(pizza, [{'category_name': 'Mercado A', 'amount': '180.00', 'color': '#CBD5E1'}])
+        self.assertEqual(pizza, [{
+            'category_id': str(self.a.despesa.pk), 'category_name': 'Mercado A',
+            'amount': '180.00', 'color': '#CBD5E1',
+        }])
         self.assertEqual(self.mes(comparacao, 2026, 3)['expense'], '180.00')
         # A compra conta em março, não no mês da fatura (abril)
         self.assertEqual(self.mes(comparacao, 2026, 4)['expense'], '0.00')
@@ -121,9 +124,10 @@ class ReceitasTests(GraficosTestCase):
         distribuicao = self.obter(DISTRIBUICAO, MARCO)
 
         self.assertEqual((calendario['total_income'], calendario['total_expense']), ('5000.00', '0.00'))
-        self.assertEqual(simples['income_by_category'], [
-            {'category_name': 'Salário A', 'amount': '5000.00', 'color': '#CBD5E1'},
-        ])
+        self.assertEqual(simples['income_by_category'], [{
+            'category_id': str(self.a.receita.pk), 'category_name': 'Salário A',
+            'amount': '5000.00', 'color': '#CBD5E1',
+        }])
         self.assertEqual(simples['expense_by_category'], [])
         self.assertEqual((comparacao['income'], comparacao['expense']), ('5000.00', '0.00'))
         self.assertEqual(
@@ -131,6 +135,16 @@ class ReceitasTests(GraficosTestCase):
             [{'id': str(self.tag.pk), 'name': 'Casa', 'amount': '5000.00', 'color': '#CBD5E1'}],
         )
         self.assertEqual(distribuicao['expense_by_tag'], [])
+
+    def test_distribuicao_por_tag_expoe_total_unico_sem_duplicar_multitags(self):
+        viagem = Tag.objects.create(user=self.a.usuario, name='Viagem')
+        compra = self.lancar('EXPENSE', '100.00', date(2026, 3, 5), category=self.a.despesa)
+        compra.tags.add(self.tag, viagem)
+
+        distribuicao = self.obter(DISTRIBUICAO, MARCO)
+
+        self.assertEqual(distribuicao['unique_expense_total'], '100.00')
+        self.assertEqual(sum(Decimal(i['amount']) for i in distribuicao['expense_by_tag']), Decimal('200.00'))
 
 
 class MesesDoCalendarioTests(GraficosTestCase):
