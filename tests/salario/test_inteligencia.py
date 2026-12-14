@@ -289,7 +289,38 @@ class SmartPlanHistoricoEAplicacaoTests(SalarioTestCase):
         prev = self.client.post(URL_PREVIEW, {'pace': 'equilibrado'}, format='json')
         self.assertEqual(prev.status_code, 200, prev.data)
         pote_ess = next(p for p in prev.data['parts'] if p['role'] == 'essential')
-        self.assertEqual(pote_ess['name'], 'Contas fixas')
+        self.assertEqual(pote_ess['name'], 'Compromissos do mês')
+
+    def test_teto_de_reserva_escolha_de_conta_reserva_e_pote_livre(self):
+        # Remove meta padrão; cria cofrinho específico com saldo e conta explícita "Reserva de Emergência"
+        self.a.viagem.delete()
+        Transaction.objects.filter(user=self.a.usuario).delete()
+        Account.objects.filter(pk=self.a.cofrinho.pk).update(name='XMeta - Casamento', balance=Decimal('3000.00'))
+        Account.objects.filter(pk=self.a.poupanca.pk).update(name='Reserva de Emergência', balance=Decimal('1500.00'))
+
+        # Usuário gasta 60% (33% fixo + 27% variável) e tem 40% de sobra natural, com ~1 mês de reserva
+        for m in (8, 9, 10):
+            receita(self.a, '6000.00', date(2026, m, 5))
+            despesa(self.a, '1980.00', date(2026, m, 10), self.casa, description=f'Aluguel {m}')
+            despesa(self.a, '1620.00', date(2026, m, 15), self.lazer, description=f'Dia a dia {m}')
+        # Ajusta saldo final líquido para ~1,2 mês de reserva (Cenário C) com Casamento + Reserva de Emergência
+        Account.objects.filter(pk=self.a.conta.pk).update(balance=Decimal('0.00'))
+        Account.objects.filter(pk=self.a.cofrinho.pk).update(balance=Decimal('2500.00'))
+        Account.objects.filter(pk=self.a.poupanca.pk).update(balance=Decimal('2000.00'))
+
+        prev = self.client.post(URL_PREVIEW, {'pace': 'equilibrado'}, format='json')
+        self.assertEqual(prev.status_code, 200, prev.data)
+        parts = prev.data['parts']
+        self.assertEqual(soma_percentuais(parts), Decimal('100.00'))
+
+        pote_res = next(p for p in parts if p['role'] == 'emergency_reserve')
+        pote_inv = next(p for p in parts if p['role'] == 'investments')
+        pote_livre = next(p for p in parts if p['role'] == 'lifestyle')
+
+        self.assertLessEqual(Decimal(pote_res['value']), Decimal('22.00'))
+        self.assertGreaterEqual(Decimal(pote_inv['value']), Decimal('5.00'))
+        self.assertEqual(pote_res['destination_name'], 'Reserva de Emergência')
+        self.assertEqual(pote_livre['name'], 'Livre para gastar')
 
     def test_isolamento_multi_usuario_nao_vaza_dados_de_b(self):
         # Usuário B tem renda de 20k e reserva gigante; não pode afetar preview de A

@@ -55,6 +55,24 @@ class OutliersDespesasTests(unittest.TestCase):
         self.assertEqual(res['excluded_sample'][0]['description'], 'Compra veículo à vista')
         self.assertIsNotNone(res['expense_cutoff'])
 
+    def test_nao_descarta_gastos_normais_de_500_em_meio_a_compras_pequenas(self):
+        txs = [
+            _desp(1, '15.00', 'Café', mes=(2026, 9), cat=1, cat_nome='Comida'),
+            _desp(2, '25.00', 'Padaria', mes=(2026, 9), cat=1, cat_nome='Comida'),
+            _desp(3, '35.00', 'Uber', mes=(2026, 10), cat=2, cat_nome='Transporte'),
+            _desp(4, '50.00', 'Lanche', mes=(2026, 10), cat=1, cat_nome='Comida'),
+            _desp(5, '60.00', 'Farmácia', mes=(2026, 10), cat=3, cat_nome='Saúde'),
+            _desp(6, '549.00', 'Cadeira escritório', mes=(2026, 10), cat=4, cat_nome='Setup'),
+            _desp(7, '502.20', 'Bauleto e lavagem', mes=(2026, 10), cat=2, cat_nome='Transporte'),
+            _desp(8, '500.00', 'Pagamento de serviço', mes=(2026, 10), cat=5, cat_nome='Serviços'),
+            _desp(9, '23223.00', 'Moto', mes=(2026, 10), cat=2, cat_nome='Transporte'),
+        ]
+        res = filtrar_outliers_despesas(txs, Decimal('6354.04'))
+        self.assertEqual(res['excluded_count'], 1)
+        self.assertEqual(res['excluded_total'], '23223.00')
+        self.assertEqual(res['excluded_sample'][0]['description'], 'Moto')
+        self.assertEqual(len(res['limpas']), 8)
+
     def test_protege_aluguel_repetido_recorrencia_e_parcelamento(self):
         txs = [
             _desp(1, '1800.00', 'Aluguel', mes=(2026, 8), cat=3, cat_nome='Casa'),
