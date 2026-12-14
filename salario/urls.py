@@ -4,6 +4,8 @@ from . import views
 
 urlpatterns = [
     path('salary/models/', views.SalaryModelsView.as_view(), name='salary-models'),
+    path('salary/smart-plan/preview/', views.SmartPlanPreviewView.as_view(), name='salary-smart-plan-preview'),
+    path('salary/smart-plan/apply/', views.SmartPlanApplyView.as_view(), name='salary-smart-plan-apply'),
     path('salary/plan/', views.SalaryPlanView.as_view(), name='salary-plan'),
     path('salary/categories/', views.SalaryCategoriesView.as_view(), name='salary-categories'),
     path('salary/simulate/', views.SalarySimulateView.as_view(), name='salary-simulate'),

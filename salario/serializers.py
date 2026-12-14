@@ -399,3 +399,35 @@ def conferir_mes(dados, planejaveis):
     """Recusa com 400 `{detail}` a escrita num mês que não é o atual nem o seguinte (PLANO-25)."""
     if (dados['year'], dados['month']) not in planejaveis:
         raise serializers.ValidationError({'detail': MES_NAO_PLANEJAVEL})
+
+
+class ColdStartSerializer(serializers.Serializer):
+    """As 3 perguntas rápidas para montar o plano Sob medida sem histórico."""
+    priority = serializers.ChoiceField(choices=['debt', 'emergency', 'goals', 'invest'])
+    income_stability = serializers.ChoiceField(choices=['stable', 'mixed', 'variable'])
+    fixed_weight = serializers.ChoiceField(choices=['low', 'medium', 'high'])
+
+
+class SmartPlanPreviewSerializer(serializers.Serializer):
+    """Entrada do `POST /salary/smart-plan/preview/`."""
+    pace = serializers.ChoiceField(
+        choices=[RITMO_CONFORTAVEL, RITMO_EQUILIBRADO, RITMO_ACELERADO],
+        required=False, default=RITMO_EQUILIBRADO,
+    )
+    monthly_income = serializers.DecimalField(
+        max_digits=12, decimal_places=2, required=False, allow_null=True, default=None,
+        validators=[validar_valor_positivo],
+    )
+    cold_start = ColdStartSerializer(required=False, allow_null=True, default=None)
+
+
+class SmartPlanApplySerializer(SmartPlanPreviewSerializer):
+    """Entrada do `POST /salary/smart-plan/apply/`."""
+    parts_override = PlanPartSerializer(many=True, required=False, allow_null=True, default=None)
+    year = serializers.IntegerField(min_value=2000, max_value=9999, required=False)
+    month = serializers.IntegerField(min_value=1, max_value=12, required=False)
+
+    def validate(self, attrs):
+        if ('year' in attrs) != ('month' in attrs):
+            raise serializers.ValidationError({'detail': 'Informe year e month juntos.'})
+        return attrs

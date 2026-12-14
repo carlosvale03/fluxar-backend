@@ -19,7 +19,7 @@ from core.travas import RecursoLiberado
 from core.valores import dinheiro
 from reports import regras
 
-from . import divisao, entradas, padroes, planejamento, plano
+from . import divisao, entradas, inteligencia, padroes, planejamento, plano
 from .calculo import dividir
 from .models import CategoriaNaParte, DivisaoDoSalario, GastoPlanejado
 from .modelos import MODELOS, REGRA_DOS_MODELOS
@@ -27,7 +27,8 @@ from .referencias import referencias
 from .serializers import (
     SEM_PLANO_DE_DIVISAO, CategoryPartBulkSerializer, CategoryPartSerializer, DivisionCreateSerializer, DivisionPreviewSerializer,
     ForecastSerializer, IncomeDestinationSerializer, MonthIncomesSerializer, MonthPlanSerializer, MonthQuerySerializer, MonthSerializer, PlannedExpenseSerializer,
-    MonthAccountsSerializer, PlanSerializer, RepeatSerializer, SalaryCategoriesSerializer, SimulateSerializer, conferir_mes, conferir_soma,
+    MonthAccountsSerializer, PlanSerializer, RepeatSerializer, SalaryCategoriesSerializer, SimulateSerializer,
+    SmartPlanApplySerializer, SmartPlanPreviewSerializer, conferir_mes, conferir_soma,
 )
 
 PERMISSOES = [permissions.IsAuthenticated, RecursoLiberado('gestao_do_salario')]
@@ -561,3 +562,42 @@ class MonthPlanAccountsView(APIView):
         dados = validar(MonthAccountsSerializer, request)
         planejamento.escolher_contas(request.user, dados['show'], dados.get('accounts'))
         return Response(planejamento.montar(request.user, dados['year'], dados['month']))
+
+
+class SmartPlanPreviewView(APIView):
+    """
+    `POST /salary/smart-plan/preview/`: calcula o plano Sob medida em tempo real
+    (com histórico ou cold-start) sem gravar nada no banco.
+    """
+    permission_classes = PERMISSOES
+
+    def post(self, request):
+        dados = validar(SmartPlanPreviewSerializer, request)
+        return Response(inteligencia.previa_em_json(
+            request.user,
+            pace=dados['pace'],
+            monthly_income=dados['monthly_income'],
+            cold_start=dados['cold_start'],
+        ))
+
+
+class SmartPlanApplyView(APIView):
+    """
+    `POST /salary/smart-plan/apply/`: grava o plano Sob medida, vincula contas/metas
+    e distribui as categorias em uma única transação atômica.
+    """
+    permission_classes = PERMISSOES
+
+    def post(self, request):
+        dados = validar(SmartPlanApplySerializer, request)
+        corpo = inteligencia.aplicar_plano_sob_medida(
+            request.user,
+            pace=dados['pace'],
+            monthly_income=dados['monthly_income'],
+            cold_start=dados['cold_start'],
+            parts_override=dados['parts_override'],
+            request=request,
+        )
+        if 'year' in dados and 'month' in dados:
+            corpo['month_plan'] = planejamento.montar(request.user, dados['year'], dados['month'])
+        return Response(corpo)
