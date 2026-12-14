@@ -9,7 +9,7 @@ from . import trocos
 from core.travas import RecursoLiberado, conferir_limite
 from accounts.models import Account
 from core.filtros import PAGINACAO, ParametrosConhecidosMixin
-from core.pagination import PaginacaoPadrao
+from core.pagination import PaginacaoOpcional, PaginacaoPadrao
 from core.mixins import UserQuerySetMixin
 from core.fields import get_owned_or_400, CONTA_NAO_ENCONTRADA, META_NAO_ENCONTRADA
 from core.datas import hoje, ler_data
@@ -57,6 +57,8 @@ def _mover(operacao, *args):
 class GoalViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.ModelViewSet):
     queryset = Goal.objects.all()
     serializer_class = GoalSerializer
+    pagination_class = PaginacaoOpcional
+    parametros_permitidos = PAGINACAO
     # Metas, aportes, resgates e histórico (PERM-15). O cofrinho é uma conta
     # comum: transferências e ajuste de saldo seguem liberados (PERM-22)
     permission_classes = [permissions.IsAuthenticated, RecursoLiberado('metas')]
@@ -96,7 +98,7 @@ class GoalViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.ModelVi
 
     def get_queryset(self):
         # UserQuerySetMixin já filtra user=self.request.user
-        return super().get_queryset()
+        return super().get_queryset().order_by('name', 'pk')
 
     def _conta_do_movimento(self, request, campos, saldo_livre):
         """

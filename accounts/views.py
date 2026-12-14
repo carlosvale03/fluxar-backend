@@ -15,8 +15,9 @@ from .saldo import recalcular
 from .services import AccountService, CreditCardService
 from core.datas import hoje
 from core.fields import CONTA_NAO_ENCONTRADA
-from core.filtros import ParametrosConhecidosMixin
+from core.filtros import PAGINACAO, ParametrosConhecidosMixin
 from core.mixins import UserQuerySetMixin
+from core.pagination import PaginacaoOpcional
 from core.travas import RecursoLiberado, conferir_limite, exigir_adequacao, validar_conta_no_plano
 from core.valores import ler_saldo
 from goals.models import Goal
@@ -44,8 +45,8 @@ class AccountViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.Mode
     serializer_class = AccountSerializer
     permission_classes = [permissions.IsAuthenticated]
 
-    pagination_class = None
-    parametros_permitidos = frozenset({'status'})
+    pagination_class = PaginacaoOpcional
+    parametros_permitidos = PAGINACAO | frozenset({'status'})
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -54,7 +55,7 @@ class AccountViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.Mode
         if self.action in ('deactivate', 'reactivate'):
             return qs.select_for_update()
         if self.action == 'list':
-            return qs.filter(**self.filtro_de_status())
+            return qs.filter(**self.filtro_de_status()).order_by('name', 'pk')
         return qs.filter(is_active=True)
 
     def filtro_de_status(self):
@@ -231,6 +232,9 @@ class CreditCardViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.M
     """
     queryset = CreditCard.objects.all()
     serializer_class = CreditCardSerializer
+    pagination_class = PaginacaoOpcional
+    parametros_permitidos = PAGINACAO
+    parametros_por_acao = {'invoices': PAGINACAO}
     # SPEC_DEVIATION: com `cartoes` travado, a leitura dos cartões (lista e
     # detalhe) e as faturas de um cartão seguem liberadas; só criar, editar e
     # excluir cartão recebem 403 (PERM-15).
@@ -242,7 +246,7 @@ class CreditCardViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.M
     ]
 
     def get_queryset(self):
-        return super().get_queryset().filter(is_active=True)
+        return super().get_queryset().filter(is_active=True).order_by('name', 'pk')
 
     def perform_destroy(self, instance):
         # Soft delete
@@ -253,10 +257,14 @@ class CreditCardViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.M
     @action(detail=True, methods=['get'])
     def invoices(self, request, pk=None):
         """
-        Lista todas as faturas de um cartão específico.
+        Lista as faturas de um cartão específico (paginado quando `?page=` é enviado).
         """
         card = self.get_object()
         invoices = CreditCardInvoice.objects.filter(card=card).order_by('-year', '-month')
+        paginacao = PaginacaoOpcional()
+        pagina = paginacao.paginate_queryset(invoices, request, view=self)
+        if pagina is not None:
+            return paginacao.get_paginated_response(CreditCardInvoiceSerializer(pagina, many=True).data)
         serializer = CreditCardInvoiceSerializer(invoices, many=True)
         return Response(serializer.data)
 
@@ -268,6 +276,8 @@ class CreditCardInvoiceViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, vie
     """
     queryset = CreditCardInvoice.objects.all()
     serializer_class = CreditCardInvoiceSerializer
+    pagination_class = PaginacaoOpcional
+    parametros_permitidos = PAGINACAO
     # SPEC_DEVIATION: com `cartoes` travado, só a lista geral recebe 403; o
     # detalhe, as compras da fatura, `pay` e `unpay` seguem liberados.
     # Reason: a PERM-22 prevalece: pagar e estornar faturas existentes

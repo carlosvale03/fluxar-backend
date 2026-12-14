@@ -30,7 +30,9 @@ from budgets.models import Budget
 from core import termos
 from goals.models import ConfiguracaoDeTrocos, Goal, GoalDeposit, Troco
 from reports.models import FocusedMonitorItem
-from salario.models import DivisaoDoSalario, GestaoDoSalario, ItemDaDivisao, ParteDoPlano
+from salario.models import (
+    ContaDoPote, DivisaoDoSalario, EntradaDoMes, GestaoDoSalario, ItemDaDivisao, ParteDoPlano, PlanoDoMes,
+)
 from transactions.models import Category, CorrecaoDeCategoria, RecurringTransaction, Tag, Transaction
 
 SENHA = 'senha-de-teste-123'
@@ -87,16 +89,25 @@ def criar_conta_completa(email='ana@teste.fluxar'):
     )
     gestao = GestaoDoSalario.objects.create(user=usuario, plano_salvo=True, categorias_configuradas=True)
     gestao.categorias.add(salario)
-    ParteDoPlano.objects.create(
+    guardar = ParteDoPlano.objects.create(
         gestao=gestao, ordem=0, nome='Guardar', tipo_de_regra='PERCENT', valor=Decimal('10'),
         tipo_de_destino='GOAL', meta=meta,
     )
+    necessidades = ParteDoPlano.objects.create(
+        gestao=gestao, ordem=1, nome='Necessidades', tipo_de_regra='PERCENT', valor=Decimal('50'),
+        tipo_de_destino='ACCOUNT', conta=conta,
+    )
+    # As contas a mais e o destino das entradas saem na cascata da gestão (AD-066)
+    ContaDoPote.objects.create(gestao=gestao, parte=necessidades, conta=cofrinho)
+    setembro = PlanoDoMes.objects.create(gestao=gestao, ano=2026, mes=9)
+    EntradaDoMes.objects.create(plano=setembro, transacao=recebimento, parte=guardar)
     divisao = DivisaoDoSalario.objects.create(
         user=usuario, recebimento=recebimento, recebimento_ref=recebimento.pk, conta_de_origem=conta,
         valor_recebido=Decimal('3000'), total=Decimal('300'), livre=Decimal('2700'),
     )
     ItemDaDivisao.objects.create(
-        divisao=divisao, ordem=0, nome_da_parte='Guardar', tipo_de_destino='GOAL', meta=meta, valor=Decimal('300'),
+        divisao=divisao, ordem=0, parte=guardar, nome_da_parte='Guardar', tipo_de_destino='GOAL', meta=meta,
+        valor=Decimal('300'),
     )
     Budget.objects.create(user=usuario, category=categoria, month=9, year=2026, amount_limit=Decimal('300'))
     FocusedMonitorItem.objects.create(user=usuario, category=categoria)
@@ -146,6 +157,8 @@ class ExclusaoDefinitivaTests(TestCase):
         self.assertEqual({rotulo: n for rotulo, n in linhas_do_usuario(self.ana_id).items() if n}, {})
         self.assertFalse(GoalDeposit.objects.filter(goal__user_id=self.ana_id).exists())
         self.assertFalse(CreditCardInvoice.objects.filter(card__user_id=self.ana_id).exists())
+        self.assertFalse(ContaDoPote.objects.filter(gestao__user_id=self.ana_id).exists())
+        self.assertFalse(EntradaDoMes.objects.filter(plano__gestao__user_id=self.ana_id).exists())
         removidas = {chamada.args[0] for chamada in destruir.call_args_list}
         self.assertEqual(removidas, {AVATAR, IMAGEM_DA_META})
         # Os dados de outra conta continuam

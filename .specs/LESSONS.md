@@ -122,6 +122,48 @@ Seen once or not yet corroborated. Tracked, not trusted.
 - evidence: SALDO-31 tests/saldo/test_totais.py:57 (tests)
 - last seen: 2026-10-01T09:31:29Z
 
+### L-019 - Build frontend test fixtures from the exact values the API returns, such as zero amounts instead of null, so display conditions are exercised at their real boundary
+- signal: `surviving_mutant` · recurrence: 1 feature(s) · scope: `frontend-tests` · harmful: 0
+- features: planejamento-das-partes
+- evidence: F1 ParteDoMes.tsx:86; parte-do-mes.test.tsx:31 (frontend-tests)
+- last seen: 2026-11-01T18:12:08Z
+
+### L-020 - When a value can be null in one row type, test the null case on every component that renders it, not only on the aggregate
+- signal: `surviving_mutant` · recurrence: 1 feature(s) · scope: `frontend-tests` · harmful: 0
+- features: planejamento-das-partes
+- evidence: F2 CategoriaDoPlano.tsx:161 (frontend-tests)
+- last seen: 2026-11-01T18:12:08Z
+
+### L-021 - For a threshold that falls back to the available count, test a count where the fallback and the fixed threshold differ
+- signal: `surviving_mutant` · recurrence: 1 feature(s) · scope: `tests` · harmful: 0
+- features: planejamento-das-partes
+- evidence: B2 salario/padroes.py:103 (tests)
+- last seen: 2026-11-01T18:12:08Z
+
+### L-022 - When a UI picker derives its options from a filtered API payload, check that every item the spec lets the user act on is still reachable
+- signal: `ac_gap` · recurrence: 1 feature(s) · scope: `api-contract` · harmful: 0
+- features: planejamento-das-partes
+- evidence: salario/planejamento.py:343; PlanoDoMes.tsx:174 (PLANO-04, PLANO-09, PLANO-35) (api-contract)
+- last seen: 2026-11-01T18:12:09Z
+
+### L-023 - Define in the spec each derived condition such as no history or which card purchases count, instead of leaving it to the implementation
+- signal: `spec_precision_gap` · recurrence: 1 feature(s) · scope: `spec` · harmful: 0
+- features: planejamento-das-partes
+- evidence: PLANO-17, PLANO-20 (validation gaps 7 e 8) (spec)
+- last seen: 2026-11-01T18:12:09Z
+
+### L-024 - When a container merges several payload lists into the options it passes to a child form, test that an item from each list appears as an option
+- signal: `surviving_mutant` · recurrence: 1 feature(s) · scope: `frontend-tests` · harmful: 0
+- features: planejamento-das-partes
+- evidence: F4 src/components/salario/PlanoDoMes.tsx:177 (frontend-tests)
+- last seen: 2026-11-01T18:47:53Z
+
+### L-025 - Assert the complete set of options a container passes to its child forms, with one item from each source list, not only the item from the newest source
+- signal: `surviving_mutant` · recurrence: 1 feature(s) · scope: `frontend-tests` · harmful: 0
+- features: planejamento-das-partes
+- evidence: validation.md iteração 3: mutantes F8 e F9 (PlanoDoMes.tsx:175, :176) (frontend-tests)
+- last seen: 2026-11-01T19:24:41Z
+
 ## Quarantined (failed when applied - ignore)
 
 A confirmed lesson that recurred alongside failure. Kept for the maintainer to review.

@@ -16,7 +16,7 @@ from accounts.models import Account
 from api.exclusao import excluir_definitivamente
 from api.limpeza import limpar_dados
 from api.models import RegistroDeExclusao, User
-from salario.models import DivisaoDoSalario, GestaoDoSalario, ItemDaDivisao, ParteDoPlano
+from salario.models import ContaDoPote, DivisaoDoSalario, EntradaDoMes, GestaoDoSalario, ItemDaDivisao, ParteDoPlano
 from tests.lgpd.test_exclusao_definitiva import DESTRUIR, OK, criar_conta_completa, pedir_exclusao
 from transactions.models import Transaction
 
@@ -28,11 +28,15 @@ def dados_do_salario(usuario):
         'partes': ParteDoPlano.objects.filter(gestao__user=usuario).count(),
         'divisoes': DivisaoDoSalario.objects.filter(user=usuario).count(),
         'itens': ItemDaDivisao.objects.filter(divisao__user=usuario).count(),
+        # As contas a mais dos potes e as entradas do mês (AD-066)
+        'contas_dos_potes': ContaDoPote.objects.filter(gestao__user=usuario).count(),
+        'entradas': EntradaDoMes.objects.filter(plano__gestao__user=usuario).count(),
     }
 
 
-SEM_NADA = {'gestao': 0, 'partes': 0, 'divisoes': 0, 'itens': 0}
-COM_TUDO = {'gestao': 1, 'partes': 1, 'divisoes': 1, 'itens': 1}
+SEM_NADA = {'gestao': 0, 'partes': 0, 'divisoes': 0, 'itens': 0, 'contas_dos_potes': 0, 'entradas': 0}
+# A conta completa tem dois potes, um deles com uma conta a mais (AD-066)
+COM_TUDO = {'gestao': 1, 'partes': 2, 'divisoes': 1, 'itens': 1, 'contas_dos_potes': 1, 'entradas': 1}
 
 
 @mock.patch(DESTRUIR, return_value=OK)

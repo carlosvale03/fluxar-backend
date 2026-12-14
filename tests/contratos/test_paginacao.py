@@ -199,3 +199,55 @@ class ListasDoAdminPaginadasTests(ContratosTestCase):
 
     def test_logs_de_um_usuario(self):
         self.assert_paginada(f'/api/admin/users/{self.a.usuario.pk}/logs/', 25)
+
+
+class PaginacaoOpcionalTests(ContratosTestCase):
+    """Com ?page=, endpoints paginam em CONTRATO-02; sem ?page=, mantêm CONTRATO-01."""
+
+    def test_tags_com_busca_e_paginacao(self):
+        for nome in ('Mercado', 'Mercado Pago', 'Viagem', 'Casa'):
+            Tag.objects.create(user=self.a.usuario, name=nome)
+
+        resp = self.client.get('/api/tags/', {'page': 1, 'page_size': 1, 'search': 'mercado'})
+        self.assertEqual(resp.status_code, 200, resp.data)
+        self.assertEqual(set(resp.data), CHAVES_DA_PAGINA)
+        self.assertEqual(resp.data['count'], 2)
+        self.assertEqual(resp.data['total_pages'], 2)
+        self.assertEqual(len(resp.data['results']), 1)
+
+    def test_faturas_contas_cartoes_orcamentos_e_metas_com_page(self):
+        for i in range(4):
+            Account.objects.create(user=self.a.usuario, name=f'Conta P{i}', type='CHECKING')
+            Budget.objects.create(
+                user=self.a.usuario, category=self.a.despesa, month=i + 1, year=2026,
+                amount_limit=Decimal('100.00'),
+            )
+            Goal.objects.create(user=self.a.usuario, name=f'Meta P{i}', target_amount=Decimal('500.00'))
+
+        cartao = CreditCard.objects.create(
+            user=self.a.usuario, name='Cartão P1', limit=Decimal('1000.00'),
+            closing_day=10, due_day=20, account=self.a.conta,
+        )
+        for i in range(4):
+            CreditCard.objects.create(
+                user=self.a.usuario, name=f'Cartão P{i + 2}', limit=Decimal('1000.00'),
+                closing_day=10, due_day=20, account=self.a.conta,
+            )
+            CreditCardInvoice.objects.create(
+                card=cartao, month=i + 1, year=2026,
+                closing_date=date(2026, i + 1, 10), due_date=date(2026, i + 1, 20),
+            )
+
+        for url in (
+            '/api/accounts/',
+            '/api/credit-cards/',
+            '/api/invoices/',
+            f'/api/credit-cards/{cartao.pk}/invoices/',
+            '/api/budgets/',
+            '/api/goals/',
+        ):
+            resp = self.client.get(url, {'page': 1, 'page_size': 2})
+            self.assertEqual(resp.status_code, 200, url)
+            self.assertEqual(set(resp.data), CHAVES_DA_PAGINA, url)
+            self.assertGreaterEqual(resp.data['count'], 4, url)
+            self.assertEqual(len(resp.data['results']), 2, url)

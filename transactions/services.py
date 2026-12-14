@@ -71,7 +71,7 @@ class TransactionService:
 
     @staticmethod
     @transaction.atomic
-    def create_transfer(user, account_from, account_to, amount, date, description="Transferência"):
+    def create_transfer(user, account_from, account_to, amount, date, description="Transferência", tags=None):
         """
         Cria a transferência: a saída na origem e a entrada no destino, no
         mesmo `atomic`, com o mesmo status e a descrição enviada (SALDO-11,
@@ -87,11 +87,13 @@ class TransactionService:
 
         transfer_uid = uuid.uuid4()
         for tipo, conta in (('TRANSFER_OUT', account_from), ('TRANSFER_IN', account_to)):
-            Transaction.objects.create(
+            transacao = Transaction.objects.create(
                 user=user, type=tipo, status='COMPLETED', account=conta,
                 amount=amount, date=date, description=description,
                 transfer_id=transfer_uid,
             )
+            if tags:
+                transacao.tags.set(tags)
         return transfer_uid
 
     @staticmethod

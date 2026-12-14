@@ -253,3 +253,27 @@ class DivisoesQueAindaPodemSerDesfeitasTests(DesfazerTestCase):
 
         self.assertEqual(resposta.status_code, 403)
         self.assertEqual(resposta.data['code'], 'plan_locked')
+
+
+class TransacoesApagadasForaDaPartilhaTests(DesfazerTestCase):
+    """AD-067: a divisão sem nenhuma transação gerada é desfeita sozinha."""
+
+    def apagar(self, transacoes):
+        # O sinal desfaz depois do commit
+        with self.captureOnCommitCallbacks(execute=True):
+            for transacao in transacoes:
+                if Transaction.objects.filter(pk=transacao.pk).exists():
+                    Transaction.objects.get(pk=transacao.pk).delete()
+
+    def test_apagar_todas_as_transacoes_desfaz_a_divisao_e_devolve_o_salario_a_dividir(self):
+        self.apagar(list(self.geradas()))
+
+        self.assertIsNotNone(DivisaoDoSalario.objects.get(pk=self.divisao_id).desfeita_em)
+        with hoje_em(2026, 10, 11):
+            pendentes = self.client.get(URL_PENDENTES).data
+        self.assertIn(str(self.salario.pk), [item['id'] for item in pendentes])
+
+    def test_apagar_so_parte_das_transacoes_mantem_a_divisao(self):
+        self.apagar(list(self.geradas().filter(account=self.a.poupanca)))
+
+        self.assertIsNone(DivisaoDoSalario.objects.get(pk=self.divisao_id).desfeita_em)

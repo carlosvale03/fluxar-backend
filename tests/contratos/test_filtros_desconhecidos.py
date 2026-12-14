@@ -56,8 +56,8 @@ class FiltroDesconhecidoTests(ContratosTestCase):
 
     def test_colecao_sem_filtros(self):
         self.assert_recusado('/api/tags/', {'x': 1}, 'x')
-        # Coleções não paginam: `page` também é desconhecido (AD-021)
-        self.assert_recusado('/api/tags/', {'page': 2}, 'page')
+        self.assert_aceito('/api/tags/', {'page': 1, 'page_size': 12, 'search': 'Viagem'})
+        self.assert_recusado('/api/focused-monitors/', {'page': 2}, 'page')
 
     def test_nome_reportado_em_ordem_alfabetica(self):
         self.assert_recusado(URL_TRANSACOES, {'zeta': 1, 'alfa': 2, 'page': 1}, 'alfa')

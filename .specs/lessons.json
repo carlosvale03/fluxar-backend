@@ -3,7 +3,7 @@
   "promote_threshold": 2,
   "window_days": 45,
   "quarantine_threshold": 2,
-  "next_id": 19,
+  "next_id": 26,
   "lessons": [
     {
       "id": "L-001",
@@ -338,6 +338,132 @@
       ],
       "created": "2026-10-01T09:31:29Z",
       "last_seen": "2026-10-01T09:31:29Z"
+    },
+    {
+      "id": "L-019",
+      "key": "surviving_mutant::build frontend test fixtures from the exact values the api returns such as zero amounts instead of null so display conditions are exercised at their real boundary",
+      "text": "Build frontend test fixtures from the exact values the API returns, such as zero amounts instead of null, so display conditions are exercised at their real boundary",
+      "signal": "surviving_mutant",
+      "scope": "frontend-tests",
+      "status": "candidate",
+      "features": [
+        "planejamento-das-partes"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "F1 ParteDoMes.tsx:86; parte-do-mes.test.tsx:31 (frontend-tests)"
+      ],
+      "created": "2026-11-01T18:12:08Z",
+      "last_seen": "2026-11-01T18:12:08Z"
+    },
+    {
+      "id": "L-020",
+      "key": "surviving_mutant::when a value can be null in one row type test the null case on every component that renders it not only on the aggregate",
+      "text": "When a value can be null in one row type, test the null case on every component that renders it, not only on the aggregate",
+      "signal": "surviving_mutant",
+      "scope": "frontend-tests",
+      "status": "candidate",
+      "features": [
+        "planejamento-das-partes"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "F2 CategoriaDoPlano.tsx:161 (frontend-tests)"
+      ],
+      "created": "2026-11-01T18:12:08Z",
+      "last_seen": "2026-11-01T18:12:08Z"
+    },
+    {
+      "id": "L-021",
+      "key": "surviving_mutant::for a threshold that falls back to the available count test a count where the fallback and the fixed threshold differ",
+      "text": "For a threshold that falls back to the available count, test a count where the fallback and the fixed threshold differ",
+      "signal": "surviving_mutant",
+      "scope": "tests",
+      "status": "candidate",
+      "features": [
+        "planejamento-das-partes"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "B2 salario/padroes.py:103 (tests)"
+      ],
+      "created": "2026-11-01T18:12:08Z",
+      "last_seen": "2026-11-01T18:12:08Z"
+    },
+    {
+      "id": "L-022",
+      "key": "ac_gap::when a ui picker derives its options from a filtered api payload check that every item the spec lets the user act on is still reachable",
+      "text": "When a UI picker derives its options from a filtered API payload, check that every item the spec lets the user act on is still reachable",
+      "signal": "ac_gap",
+      "scope": "api-contract",
+      "status": "candidate",
+      "features": [
+        "planejamento-das-partes"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "salario/planejamento.py:343; PlanoDoMes.tsx:174 (PLANO-04, PLANO-09, PLANO-35) (api-contract)"
+      ],
+      "created": "2026-11-01T18:12:09Z",
+      "last_seen": "2026-11-01T18:12:09Z"
+    },
+    {
+      "id": "L-023",
+      "key": "spec_precision_gap::define in the spec each derived condition such as no history or which card purchases count instead of leaving it to the implementation",
+      "text": "Define in the spec each derived condition such as no history or which card purchases count, instead of leaving it to the implementation",
+      "signal": "spec_precision_gap",
+      "scope": "spec",
+      "status": "candidate",
+      "features": [
+        "planejamento-das-partes"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "PLANO-17, PLANO-20 (validation gaps 7 e 8) (spec)"
+      ],
+      "created": "2026-11-01T18:12:09Z",
+      "last_seen": "2026-11-01T18:12:09Z"
+    },
+    {
+      "id": "L-024",
+      "key": "surviving_mutant::when a container merges several payload lists into the options it passes to a child form test that an item from each list appears as an option",
+      "text": "When a container merges several payload lists into the options it passes to a child form, test that an item from each list appears as an option",
+      "signal": "surviving_mutant",
+      "scope": "frontend-tests",
+      "status": "candidate",
+      "features": [
+        "planejamento-das-partes"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "F4 src/components/salario/PlanoDoMes.tsx:177 (frontend-tests)"
+      ],
+      "created": "2026-11-01T18:47:53Z",
+      "last_seen": "2026-11-01T18:47:53Z"
+    },
+    {
+      "id": "L-025",
+      "key": "surviving_mutant::assert the complete set of options a container passes to its child forms with one item from each source list not only the item from the newest source",
+      "text": "Assert the complete set of options a container passes to its child forms, with one item from each source list, not only the item from the newest source",
+      "signal": "surviving_mutant",
+      "scope": "frontend-tests",
+      "status": "candidate",
+      "features": [
+        "planejamento-das-partes"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "validation.md iteração 3: mutantes F8 e F9 (PlanoDoMes.tsx:175, :176) (frontend-tests)"
+      ],
+      "created": "2026-11-01T19:24:41Z",
+      "last_seen": "2026-11-01T19:24:41Z"
     }
   ]
 }

@@ -9,6 +9,8 @@ SALARIO-56).
   `mapa_de_classes`, AD-052) e da diferença entre as duas. Quem tem menos
   histórico usa os meses que existem desde o mês da primeira transação, e
   `months_used` diz quantos entraram.
+- Salário do mês: o total do mês atual quando ele tem entradas escolhidas
+  (PMES-50); só com sugestão ou sem entradas, nulo (PMES-51).
 
 Os meses são os do calendário de Brasília (AD-008).
 """
@@ -23,7 +25,7 @@ from reports import regras
 from transactions.classes import mapa_de_classes
 from transactions.models import ClasseDeDespesa, Transaction
 
-from . import plano
+from . import entradas, plano
 from .models import DISPENSAVEL, ESSENCIAL
 
 MESES_DO_HISTORICO = 3
@@ -116,6 +118,18 @@ def historico(usuario):
     }
 
 
+def salario_do_mes(usuario):
+    """`{year, month, amount}` do mês atual com entradas escolhidas; senão, `None` (PMES-50, PMES-51)."""
+    ano, mes = regras.mes_atual()
+    total, origem, _ = entradas.total(usuario, ano, mes)
+    if origem != entradas.ENTRADAS:
+        return None
+    return {'year': ano, 'month': mes, 'amount': dinheiro(total)}
+
+
 def referencias(usuario):
     """O corpo de `GET /salary/references/`."""
-    return {'committed': comprometido(usuario), 'history': historico(usuario)}
+    return {
+        'committed': comprometido(usuario), 'history': historico(usuario),
+        'month_salary': salario_do_mes(usuario),
+    }
