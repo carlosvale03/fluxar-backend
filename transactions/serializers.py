@@ -541,6 +541,10 @@ class TransferSerializer(serializers.Serializer):
     amount = serializers.DecimalField(max_digits=15, decimal_places=2, validators=[validar_valor_positivo])
     date = serializers.DateField()
     description = serializers.CharField(max_length=255, required=False, default="Transferência")
+    tags = OwnedPrimaryKeyRelatedField(
+        queryset=Tag.objects.all(), not_found_message=TAG_NAO_ENCONTRADA,
+        many=True, required=False,
+    )
 
 
 class VinculoSerializer(serializers.Serializer):

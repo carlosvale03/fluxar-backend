@@ -16,6 +16,7 @@ from .services import COMPRA_EM_FATURA_PAGA, TransactionService, em_fatura_paga,
 from .vinculos import desfazer_vinculos, desvincular, vincular
 from core.filtros import PAGINACAO, ParametrosConhecidosMixin
 from core.mixins import UserQuerySetMixin
+from core.pagination import PaginacaoOpcional, PaginacaoPadrao
 from core.travas import LimiteDoPlano, RecursoLiberado, acesso, conferir_limite, exigir_adequacao, exigir_recurso
 from rest_framework.exceptions import ValidationError
 from accounts.models import Account
@@ -113,14 +114,19 @@ class TagViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.ModelVie
     queryset = Tag.objects.all()
     serializer_class = TagSerializer
     permission_classes = [permissions.IsAuthenticated, RecursoLiberado('tags')]
-    
-    # get_queryset removido pois o Mixin resolve
+    pagination_class = PaginacaoOpcional
+    parametros_permitidos = PAGINACAO | frozenset({'search'})
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        search = (self.request.query_params.get('search') or '').strip()
+        if search:
+            qs = qs.filter(name__icontains=search)
+        return qs.order_by('name', 'pk')
 
     def perform_create(self, serializer):
         conferir_limite(self.request.user, 'limite_tags')
         serializer.save(user=self.request.user)
-
-from core.pagination import PaginacaoPadrao
 
 # Histórico da conta excluída: só leitura (SALDO-36, AD-003)
 DE_CONTA_EXCLUIDA = {'detail': 'Esta transação é de uma conta excluída e não pode ser alterada.'}
@@ -253,16 +259,27 @@ class TransactionViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.
         serializer = TransferSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        
-        TransactionService.create_transfer(
+        if data.get('tags'):
+            exigir_recurso(request.user, 'tags')
+
+        transfer_uid = TransactionService.create_transfer(
             user=request.user,
             account_from=data['account_from'],
             account_to=data['account_to'],
             amount=data['amount'],
             date=data['date'],
-            description=data.get('description', 'Transferência')
+            description=data.get('description', 'Transferência'),
+            tags=data.get('tags'),
         )
-        return Response({'status': 'Transferência realizada'}, status=status.HTTP_201_CREATED)
+        tx_out = (
+            Transaction.objects.select_related('account', 'category')
+            .prefetch_related('tags')
+            .get(user=request.user, transfer_id=transfer_uid, type='TRANSFER_OUT')
+        )
+        return Response(
+            TransactionSerializer(tx_out, context={'request': request}).data,
+            status=status.HTTP_201_CREATED,
+        )
 
     @action(
         detail=False, methods=['post'], url_path='credit-card-expense',

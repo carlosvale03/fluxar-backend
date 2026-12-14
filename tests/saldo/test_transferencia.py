@@ -12,7 +12,7 @@ from rest_framework.exceptions import ValidationError
 
 from accounts.models import Account
 from goals.models import Goal, GoalDeposit
-from transactions.models import Transaction
+from transactions.models import Tag, Transaction
 from transactions.services import TransactionService
 from tests.saldo.base import SaldoTestCase, URL_TRANSACOES
 
@@ -80,6 +80,20 @@ class CriacaoDeTransferenciaTests(TransferenciaTestCase):
         self.assertEqual(resp.status_code, 400, resp.data)
         self.assertEqual(resp.data, {'detail': MESMA_CONTA, 'code': 'invalid'})
         self.assertEqual(self.estado(), antes)
+
+    def test_aceita_tags_e_retorna_transacao_de_saida_criada(self):
+        tag = Tag.objects.create(user=self.a.usuario, name='Reserva')
+        resp = self.transferir(tags=[str(tag.pk)])
+
+        self.assertEqual(resp.status_code, 201, resp.data)
+        self.assertEqual(resp.data['type'], 'TRANSFER_OUT')
+        self.assertEqual(resp.data['tags'], [tag.pk])
+        self.assertIsNotNone(resp.data['transfer_id'])
+
+        pernas = Transaction.objects.filter(user=self.a.usuario, transfer_id=resp.data['transfer_id'])
+        self.assertEqual(pernas.count(), 2)
+        for perna in pernas:
+            self.assertEqual(list(perna.tags.values_list('pk', flat=True)), [tag.pk])
 
 
 class AporteEResgateNoProprioCofrinhoTests(TransferenciaTestCase):
