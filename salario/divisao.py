@@ -51,7 +51,7 @@ from datetime import datetime, time, timedelta
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Prefetch
 from django.http import Http404
 from django.utils import timezone
 from rest_framework import status
@@ -74,6 +74,7 @@ from .models import (
     CONTA, FIXO, META, DivisaoDoSalario, EntradaDoMes, ItemDaDivisao, PartilhaDaSaida, PlanoDoMes, SaidaDescontada,
 )
 from .serializers import conta_disponivel, meta_disponivel
+from .signals import ignorar_desfazer_automatico
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +98,13 @@ class DivisaoDesfeita(APIException):
     status_code = status.HTTP_409_CONFLICT
     default_detail = DIVISAO_DESFEITA
     default_code = 'division_undone'
+
+
+class PlanoDesatualizado(APIException):
+    """O plano foi alterado entre a revisão e a geração: 409."""
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = DIVISAO_MUDOU
+    default_code = 'plan_changed'
 
 
 def recebimento_valido(usuario, transacao, categorias=None):
@@ -220,7 +228,7 @@ def partes_da_entrada(usuario, recebimento):
     return [inteira]
 
 
-def calcular_com_saidas(usuario, recebimento, ajustes=None, pedido=None, geracao=False):
+def calcular_com_saidas(usuario, recebimento, ajustes=None, pedido=None, geracao=False, lista=None):
     """
     A divisão com as saídas desde o recebimento (SALARIO-64 a SALARIO-67,
     SALARIO-69). Devolve `(partes, elegiveis, descontadas, resultado)`;
@@ -231,7 +239,7 @@ def calcular_com_saidas(usuario, recebimento, ajustes=None, pedido=None, geracao
     partes = partes_da_entrada(usuario, recebimento)
     if geracao:
         conferir_partes_do_pedido(partes, ajustes, pedido)
-    lista = list(saidas.elegiveis(usuario, recebimento))
+    lista = lista if lista is not None else list(saidas.elegiveis(usuario, recebimento))
     descontadas = saidas.escolhidas(lista, partes, pedido)
     resultado = calcular(usuario, recebimento, ajustes, partes=partes, gastos=saidas.gastos_por_parte(descontadas))
     repartir_nas_contas(resultado, a_completar_nas_contas(usuario, recebimento, resultado))
@@ -246,9 +254,9 @@ def _extras(parte):
 
 
 def mes_da_entrada(recebimento):
-    """O mês que a entrada paga (AD-060); a receita que não é entrada de um mês fica no mês atual."""
+    """O mês que a entrada paga (AD-060); a receita fora de `EntradaDoMes` fica no mês do recebimento."""
     entrada = EntradaDoMes.objects.filter(transacao_id=recebimento.pk).select_related('plano').first()
-    return (entrada.plano.ano, entrada.plano.mes) if entrada is not None else mes_atual()
+    return (entrada.plano.ano, entrada.plano.mes) if entrada is not None else (recebimento.date.year, recebimento.date.month)
 
 
 def a_completar_nas_contas(usuario, recebimento, resultado):
@@ -344,7 +352,7 @@ def itens_da_revisao(item, origem):
     return linhas
 
 
-def revisao_em_json(recebimento, divisao, data, saidas_em_json=()):
+def revisao_em_json(recebimento, divisao, data, saidas_em_json=(), plan_updated_at=None):
     """O corpo de `POST /salary/divisions/preview/` (SALARIO-29, SALARIO-64 a SALARIO-67)."""
     origem = {'id': str(recebimento.account_id), 'name': recebimento.account.name}
     return {
@@ -354,6 +362,7 @@ def revisao_em_json(recebimento, divisao, data, saidas_em_json=()):
         'total': dinheiro(divisao.total),
         'free': dinheiro(divisao.livre),
         'date': data.isoformat(),
+        'plan_updated_at': plan_updated_at.isoformat() if plan_updated_at else None,
     }
 
 
@@ -369,19 +378,25 @@ def revisar(usuario, recebimento, ajustes=None, pedido=None):
     """
     conferir_recebimento(usuario, recebimento)
     conferir_nao_dividido(recebimento.pk)
-    _, lista, descontadas, resultado = calcular_com_saidas(usuario, recebimento, ajustes, pedido)
+    fim = saidas.fim_da_janela(usuario, recebimento)
+    lista = list(saidas.elegiveis(usuario, recebimento, fim=fim))
+    _, _, descontadas, resultado = calcular_com_saidas(usuario, recebimento, ajustes, pedido, lista=lista)
     com_valor = [item.parte for item in resultado.itens if item.valor > 0]
-    sugeridas = saidas.sugestoes(usuario, lista, com_valor)
-    depois = saidas.depois_das_transferencias(usuario, recebimento, lista)
+    destinos = saidas._destinos_das_transferencias(usuario, lista)
+    sugeridas = saidas.sugestoes(usuario, lista, com_valor, destinos=destinos)
+    depois = saidas.depois_das_transferencias(usuario, recebimento, lista, destinos=destinos, fim=fim)
     partilhas = {saida.pk: lista_de_partilhas for saida, lista_de_partilhas in descontadas}
     corpo = [
         saidas.saida_em_json(
-            saida, *sugeridas[saida.pk], partilhas.get(saida.pk, ()),
+            saida, sugeridas[saida.pk][0], sugeridas[saida.pk][1],
+            tipo_destino=sugeridas[saida.pk][2],
+            partilhas=partilhas.get(saida.pk, ()),
             repartida=saidas.repartida(pedido, saida), depois=depois.get(saida.pk),
         )
         for saida in lista
     ]
-    return revisao_em_json(recebimento, resultado, hoje(), corpo)
+    gestao = plano.gestao_de(usuario)
+    return revisao_em_json(recebimento, resultado, hoje(), corpo, plan_updated_at=gestao.atualizada_em if gestao else None)
 
 
 # --- Geração (SALARIO-32 a SALARIO-43) ---
@@ -461,7 +476,7 @@ def _gerar_item(usuario, recebimento, parte, conta, valor, data, divisao):
 
 
 @transaction.atomic
-def gerar(usuario, recebimento_id, chave=None, ajustes=None, pedido=None, total_esperado=None):
+def gerar(usuario, recebimento_id, chave=None, ajustes=None, pedido=None, total_esperado=None, plan_updated_at=None):
     """
     Gera as transações da divisão do recebimento pelo plano salvo, com os
     ajustes da revisão e as saídas descontadas do `pedido` (SALARIO-66).
@@ -486,6 +501,10 @@ def gerar(usuario, recebimento_id, chave=None, ajustes=None, pedido=None, total_
     if anterior is not None:
         return anterior, False
     conferir_nao_dividido(recebimento.pk)
+    if plan_updated_at is not None:
+        gestao = plano.gestao_de(usuario)
+        if gestao is None or gestao.atualizada_em != plan_updated_at:
+            raise PlanoDesatualizado()
 
     _, _, descontadas, resultado = calcular_com_saidas(usuario, recebimento, ajustes, pedido, geracao=True)
     if total_esperado is not None and total_esperado != resultado.total:
@@ -579,6 +598,10 @@ def desfaziveis(usuario):
         DivisaoDoSalario.objects
         .filter(user=usuario, desfeita_em__isnull=True, criada_em__gte=inicio)
         .select_related('conta_de_origem', 'recebimento')
+        .prefetch_related(
+            Prefetch('itens', queryset=ItemDaDivisao.objects.select_related('conta', 'meta').order_by('ordem', 'pk')),
+            Prefetch('saidas', queryset=SaidaDescontada.objects.select_related('transacao').prefetch_related('partilhas').order_by('pk')),
+        )
         .order_by('-criada_em', '-pk')
     )
 
@@ -692,9 +715,10 @@ def desfazer(usuario, divisao_id):
         if meta.current_amount < valor:
             raise ValidationError({'detail': META_SEM_O_VALOR.format(nome=meta.name)})
 
-    for item in itens:
-        # Uma instância por vez: a parceira sai junto (sync_transfer_delete)
-        Transaction.objects.get(pk=item.transacao_saida_id).delete()
+    with ignorar_desfazer_automatico():
+        for item in itens:
+            # Uma instância por vez: a parceira sai junto (sync_transfer_delete)
+            Transaction.objects.get(pk=item.transacao_saida_id).delete()
     divisao.desfeita_em = timezone.now()
     divisao.save(update_fields=['desfeita_em'])
     # As saídas descontadas voltam a poder entrar numa divisão (SALARIO-70)
@@ -763,16 +787,26 @@ def divisao_em_json(divisao):
     chave recebe a mesma resposta (SALARIO-37). `outflows_changed` conta as
     saídas descontadas que mudaram depois da geração (SALARIO-77).
     """
-    itens = list(divisao.itens.select_related('conta', 'meta').order_by('ordem', 'pk'))
+    cache = getattr(divisao, '_prefetched_objects_cache', {})
+    if 'itens' in cache:
+        itens = list(divisao.itens.all())
+    else:
+        itens = list(divisao.itens.select_related('conta', 'meta').order_by('ordem', 'pk'))
     origem = {
         'id': str(divisao.conta_de_origem_id) if divisao.conta_de_origem_id else None,
         'name': divisao.conta_de_origem.name if divisao.conta_de_origem_id else None,
     }
     data = data_da_divisao(divisao).isoformat()
     recebimento = divisao.recebimento
-    gastos = gastos_dos_itens(divisao)
     nomes = {item.pk: item.nome_da_parte for item in itens}
-    descontadas = list(divisao.saidas.select_related('transacao').prefetch_related('partilhas').order_by('pk'))
+    if 'saidas' in cache:
+        descontadas = list(divisao.saidas.all())
+    else:
+        descontadas = list(divisao.saidas.select_related('transacao').prefetch_related('partilhas').order_by('pk'))
+    gastos = {}
+    for registro in descontadas:
+        for partilha in registro.partilhas.all():
+            gastos[partilha.item_id] = gastos.get(partilha.item_id, ZERO) + partilha.valor
 
     def destino(item):
         return plano.nome_do_destino(item.tipo_de_destino, item.conta, item.meta) or item.nome_da_parte

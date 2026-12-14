@@ -103,18 +103,19 @@ def mes_atipico(do_mes):
     return maior if maior['spent'] > VEZES_A_MEDIANA * mediana else None
 
 
-def medias(usuario, ano, mes):
+def medias(usuario, ano, mes, categorias=None):
     """
     `{id da categoria principal: {average, months, spent_months, atypical}}`
     do mês planejado: a média do mês (zero sem gasto suficiente), o gasto de
     cada mês da janela, com `excluded` no mês atípico, em quantos dos meses
     da média houve gasto e o `(ano, mes)` atípico ou `None` (PMES-35, AD-066).
     """
+    categorias = categorias if categorias is not None else categorias_principais(usuario)
     meses = _meses_com_historico(usuario, ano, mes)
     gastos = _gastos_por_mes(usuario, meses)
     minimo = MESES_COM_GASTO_PARA_A_MEDIA if len(meses) >= MESES_DA_MEDIA else len(meses)
     resultado = {}
-    for categoria in categorias_principais(usuario):
+    for categoria in categorias:
         do_mes = [
             {'year': a, 'month': m, 'spent': gastos.get((categoria.pk, a, m), ZERO), 'excluded': False}
             for a, m in meses
@@ -134,21 +135,33 @@ def medias(usuario, ano, mes):
     return resultado
 
 
-def maior_gasto(usuario, categoria_id, ano, mes):
+def maiores_gastos(usuario, pares):
     """
-    `{year, month, description, amount}` do maior gasto da categoria e das
-    subcategorias dela no mês, pelas mesmas despesas da média (AD-066).
+    Batch de `maior_gasto`: recebe `[(categoria_id, ano, mes)]` e devolve
+    `{(categoria_id, ano, mes): {year, month, description, amount} | None}`
+    em uma consulta por mês distinto (no máximo 3), eliminando N+1.
     """
-    inicio, fim = regras.limites_do_mes(ano, mes)
-    maior = (
-        regras.despesas(usuario, inicio, fim)
-        .filter(Q(category_id=categoria_id) | Q(category__parent_id=categoria_id))
-        .order_by('-amount', 'report_date', 'pk')
-        .first()
-    )
-    if maior is None:
-        return None
-    return {'year': ano, 'month': mes, 'description': maior.description, 'amount': dinheiro(maior.amount)}
+    if not pares:
+        return {}
+    por_mes = {}
+    for categoria_id, ano, mes in pares:
+        por_mes.setdefault((ano, mes), set()).add(categoria_id)
+    resultado = {}
+    for (ano, mes), categorias_ids in por_mes.items():
+        inicio, fim = regras.limites_do_mes(ano, mes)
+        transacoes = (
+            regras.despesas(usuario, inicio, fim)
+            .filter(Q(category_id__in=categorias_ids) | Q(category__parent_id__in=categorias_ids))
+            .annotate(categoria_principal=Coalesce('category__parent_id', 'category_id'))
+            .order_by('-amount', 'report_date', 'pk')
+        )
+        for t in transacoes:
+            chave = (t.categoria_principal, ano, mes)
+            if chave not in resultado:
+                resultado[chave] = {
+                    'year': ano, 'month': mes, 'description': t.description, 'amount': dinheiro(t.amount),
+                }
+    return resultado
 
 
 def consulta(usuario, ano, mes):

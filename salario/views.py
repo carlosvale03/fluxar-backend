@@ -204,7 +204,7 @@ class SalaryDivisionsView(ParametrosConhecidosMixin, APIView):
         dados = validar(DivisionCreateSerializer, request)
         registro, _ = divisao.gerar(
             request.user, dados['receipt'].pk, dados['idempotency_key'], dados['adjustments'], dados['outflows'],
-            total_esperado=dados['expected_total'],
+            total_esperado=dados['expected_total'], plan_updated_at=dados['plan_updated_at'],
         )
         return Response(divisao.divisao_em_json(registro), status=status.HTTP_201_CREATED)
 

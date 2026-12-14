@@ -239,16 +239,17 @@ def _gravadas(gestao):
     return dict(CategoriaNaParte.objects.filter(gestao=gestao).values_list('categoria_id', 'parte_id'))
 
 
-def mapa(usuario, gestao=None, partes=None):
+def mapa(usuario, gestao=None, partes=None, categorias=None, gravadas=None):
     """
     `{id da categoria: id da parte | FORA | None}` para cada categoria
     principal de despesa ativa: a parte gravada, "Fora dos potes" ou, sem
     linha, `None` ("A distribuir") (PLANO-01, PMES-15).
     """
     gestao = gestao if gestao is not None else plano.gestao_de(usuario)
-    gravadas = _gravadas(gestao)
+    gravadas = gravadas if gravadas is not None else _gravadas(gestao)
+    categorias = categorias if categorias is not None else categorias_principais(usuario)
     resultado = {}
-    for categoria in categorias_principais(usuario):
+    for categoria in categorias:
         if categoria.pk not in gravadas:
             resultado[categoria.pk] = None
         else:
@@ -256,15 +257,16 @@ def mapa(usuario, gestao=None, partes=None):
     return resultado
 
 
-def sugestoes_de_parte(usuario, gestao=None, partes=None):
+def sugestoes_de_parte(usuario, gestao=None, partes=None, categorias=None, gravadas=None, classes=None):
     """`{id da categoria "A distribuir": id da parte sugerida | None}` (PLANO-02, PLANO-03, PMES-17)."""
     gestao = gestao if gestao is not None else plano.gestao_de(usuario)
     partes = partes if partes is not None else plano.partes_do_plano(usuario, gestao)
-    gravadas = _gravadas(gestao)
-    sem_linha = [c for c in categorias_principais(usuario) if c.pk not in gravadas]
+    gravadas = gravadas if gravadas is not None else _gravadas(gestao)
+    categorias = categorias if categorias is not None else categorias_principais(usuario)
+    sem_linha = [c for c in categorias if c.pk not in gravadas]
     if not sem_linha:
         return {}
-    classes = mapa_de_classes(usuario)
+    classes = classes if classes is not None else mapa_de_classes(usuario)
     return {c.pk: sugestao_inicial(c, classes.get(c.pk), partes) for c in sem_linha}
 
 
@@ -288,6 +290,7 @@ def aceitar_sugestoes(usuario):
 SEM_CONTA = object()
 
 
+@transaction.atomic
 def mover(usuario, categoria, parte, conta=SEM_CONTA):
     """
     Grava a parte da categoria para todos os meses; `parte` nula é "Fora dos
@@ -297,6 +300,7 @@ def mover(usuario, categoria, parte, conta=SEM_CONTA):
     conta, e ficar no mesmo pote a mantém.
     """
     gestao, _ = GestaoDoSalario.objects.get_or_create(user=usuario)
+    gestao = GestaoDoSalario.objects.select_for_update().get(pk=gestao.pk)
     atual = CategoriaNaParte.objects.filter(gestao=gestao, categoria=categoria).first()
     if conta is SEM_CONTA:
         mesma = atual is not None and parte is not None and atual.parte_id == parte.pk
@@ -383,9 +387,16 @@ def certos_e_repetidos(usuario, ano, mes):
     return resultado
 
 
-def categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano):
+def categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano, categorias=None):
     """As categorias principais ativas com a média, os certos, o ajuste, os planejados e o previsto."""
-    medias = padroes.medias(usuario, ano, mes)
+    categorias = categorias if categorias is not None else categorias_principais(usuario)
+    medias = padroes.medias(usuario, ano, mes, categorias=categorias)
+    pares_atipicos = [
+        (categoria.pk, *medias[categoria.pk]['atypical'])
+        for categoria in categorias
+        if medias[categoria.pk]['atypical']
+    ]
+    maiores = padroes.maiores_gastos(usuario, pares_atipicos)
     certos_do_mes = certos_e_repetidos(usuario, ano, mes)
     mes_ant, ano_ant = mes_anterior(mes, ano)
     do_mes_anterior = dict(
@@ -401,7 +412,7 @@ def categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano):
         for gasto in plano_do_mes.planejados.all():
             planejados.setdefault(gasto.categoria_id, []).append(gasto)
     linhas = []
-    for categoria in categorias_principais(usuario):
+    for categoria in categorias:
         media = medias[categoria.pk]
         lista = certos_do_mes.get(categoria.pk, [])
         soma_dos_certos = sum((c['amount'] for c in lista), ZERO)
@@ -437,7 +448,7 @@ def categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano):
         linhas.append({
             'categoria': categoria, 'parte': mapa_do_plano.get(categoria.pk), 'media': media,
             # O mês que ficou fora da média, com o maior gasto dele (AD-066)
-            'atipico': padroes.maior_gasto(usuario, categoria.pk, *media['atypical']) if media['atypical'] else None,
+            'atipico': maiores.get((categoria.pk, *media['atypical'])) if media['atypical'] else None,
             'certos': lista, 'soma_dos_certos': soma_dos_certos, 'planejados': do_mes,
             'ajuste': ajuste, 'previsto': previsto, 'origem': origem, 'sem_rota': sem_rota,
             # O limite da Rota do mês anterior, quando muda o previsto (PMES-38)
@@ -528,7 +539,10 @@ def montar(usuario, ano, mes):
     transferidos, ja_gastos, transferidos_nas_contas, tem_divisoes_ativas, transferido_sem_pote = dividido_aos_potes(
         do_total,
     )
-    linhas = categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa(usuario, gestao, partes))
+    categorias = categorias_principais(usuario)
+    gravadas = _gravadas(gestao)
+    mapa_do_plano = mapa(usuario, gestao, partes, categorias=categorias, gravadas=gravadas)
+    linhas = categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano, categorias=categorias)
     # A conta de cada categoria e o que cabe e já chegou em cada conta do pote (AD-068)
     escolhidas = contas_escolhidas(gestao)
     previstos_nas_contas = previsto_nas_contas(linhas, escolhidas, partes)
@@ -537,7 +551,7 @@ def montar(usuario, ano, mes):
     for linha in linhas:
         pote = potes_por_id.get(linha['parte'])
         linha['conta'] = plano.conta_da_categoria(pote, escolhidas.get(linha['categoria'].pk)) if pote else None
-    sugestoes = sugestoes_de_parte(usuario, gestao, partes)
+    sugestoes = sugestoes_de_parte(usuario, gestao, partes, categorias=categorias, gravadas=gravadas)
     nomes_das_partes = {parte.pk: parte.nome for parte in partes}
     primeira_gravacao = gestao.mapa_iniciado_em
     if primeira_gravacao is None:
@@ -601,7 +615,7 @@ def montar(usuario, ano, mes):
         'total': dinheiro(total) if total is not None else None,
         'total_origin': origem,
         # As entradas que formam o total (PMES-07, PMES-08)
-        'incomes': entradas.entradas_em_json(usuario, ano, mes, origem, do_total, partes),
+        'incomes': entradas.entradas_em_json(usuario, ano, mes, origem, do_total, partes, destinos=destinos),
         'incomes_confirmed': origem == entradas.ENTRADAS,
         # O que passa pelas regras do plano: as entradas "Dividir" ou o valor esperado (AD-066)
         'incomes_split_total': dinheiro(a_dividir) if a_dividir is not None else None,
