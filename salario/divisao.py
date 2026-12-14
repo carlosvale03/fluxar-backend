@@ -366,24 +366,38 @@ def revisao_em_json(recebimento, divisao, data, saidas_em_json=(), plan_updated_
     }
 
 
-def revisar(usuario, recebimento, ajustes=None, pedido=None):
+def revisar(usuario, recebimento, ajustes=None, pedido=None, auto_suggest_outflows=False):
     """
     A revisão da divisão de um recebimento, sem gravar nada. Lista todas as
     saídas que podem ser descontadas, com a parte sugerida e a escolhida no
     `pedido`, inteira ou repartida, e a ajuda das transferências para outras
     contas; sem pedido, nenhuma é descontada (SALARIO-64, SALARIO-65,
-    AD-065). A
-    sugestão só considera as partes com valor calculado, já com os ajustes,
-    maior que zero (SALARIO-65).
+    AD-065). Com `auto_suggest_outflows=True` e `pedido` vazio, aplica as
+    sugestões de saída em 1 único cálculo.
     """
     conferir_recebimento(usuario, recebimento)
     conferir_nao_dividido(recebimento.pk)
     fim = saidas.fim_da_janela(usuario, recebimento)
     lista = list(saidas.elegiveis(usuario, recebimento, fim=fim))
-    _, _, descontadas, resultado = calcular_com_saidas(usuario, recebimento, ajustes, pedido, lista=lista)
-    com_valor = [item.parte for item in resultado.itens if item.valor > 0]
+    partes = partes_da_entrada(usuario, recebimento)
     destinos = saidas._destinos_das_transferencias(usuario, lista)
-    sugeridas = saidas.sugestoes(usuario, lista, com_valor, destinos=destinos)
+    if auto_suggest_outflows and not pedido and lista:
+        base = calcular(usuario, recebimento, ajustes, partes=partes)
+        com_valor = [item.parte for item in base.itens if item.valor > 0]
+        sugeridas = saidas.sugestoes(usuario, lista, com_valor, destinos=destinos)
+        pedido = {
+            str(saida.pk): str(sugeridas[saida.pk][0].pk) if sugeridas[saida.pk][0] is not None else None
+            for saida in lista
+        }
+        descontadas = saidas.escolhidas(lista, partes, pedido)
+        resultado = calcular(usuario, recebimento, ajustes, partes=partes, gastos=saidas.gastos_por_parte(descontadas))
+        repartir_nas_contas(resultado, a_completar_nas_contas(usuario, recebimento, resultado))
+    else:
+        descontadas = saidas.escolhidas(lista, partes, pedido)
+        resultado = calcular(usuario, recebimento, ajustes, partes=partes, gastos=saidas.gastos_por_parte(descontadas))
+        repartir_nas_contas(resultado, a_completar_nas_contas(usuario, recebimento, resultado))
+        com_valor = [item.parte for item in resultado.itens if item.valor > 0]
+        sugeridas = saidas.sugestoes(usuario, lista, com_valor, destinos=destinos)
     depois = saidas.depois_das_transferencias(usuario, recebimento, lista, destinos=destinos, fim=fim)
     partilhas = {saida.pk: lista_de_partilhas for saida, lista_de_partilhas in descontadas}
     corpo = [

@@ -6,6 +6,7 @@ Rotas da gestão do salário, todas travadas pelo recurso `gestao_do_salario`
 import uuid
 from types import SimpleNamespace
 
+from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import permissions, status
@@ -24,7 +25,7 @@ from .models import CategoriaNaParte, DivisaoDoSalario, GastoPlanejado
 from .modelos import MODELOS, REGRA_DOS_MODELOS
 from .referencias import referencias
 from .serializers import (
-    SEM_PLANO_DE_DIVISAO, CategoryPartSerializer, DivisionCreateSerializer, DivisionPreviewSerializer,
+    SEM_PLANO_DE_DIVISAO, CategoryPartBulkSerializer, CategoryPartSerializer, DivisionCreateSerializer, DivisionPreviewSerializer,
     ForecastSerializer, IncomeDestinationSerializer, MonthIncomesSerializer, MonthPlanSerializer, MonthQuerySerializer, MonthSerializer, PlannedExpenseSerializer,
     MonthAccountsSerializer, PlanSerializer, RepeatSerializer, SalaryCategoriesSerializer, SimulateSerializer, conferir_mes, conferir_soma,
 )
@@ -161,7 +162,10 @@ class SalaryDivisionPreviewView(APIView):
 
     def post(self, request):
         dados = validar(DivisionPreviewSerializer, request)
-        return Response(divisao.revisar(request.user, dados['receipt'], dados['adjustments'], dados['outflows']))
+        return Response(divisao.revisar(
+            request.user, dados['receipt'], dados['adjustments'], dados['outflows'],
+            auto_suggest_outflows=dados['auto_suggest_outflows'],
+        ))
 
 
 class SalaryDivisionsView(ParametrosConhecidosMixin, APIView):
@@ -256,6 +260,21 @@ class SpendingPatternsView(ParametrosConhecidosMixin, APIView):
         return Response(padroes.consulta(request.user, *mes_da_consulta(request)))
 
 
+def _mes_opcional(request):
+    """Lê `(year, month)` opcionais do corpo ou da query; `None` se nenhum veio."""
+    bruto = {}
+    for campo in ('year', 'month'):
+        if hasattr(request.data, 'get') and campo in request.data and request.data.get(campo) is not None:
+            bruto[campo] = request.data.get(campo)
+        elif campo in request.query_params:
+            bruto[campo] = request.query_params.get(campo)
+    if not bruto:
+        return None
+    serializer = MonthSerializer(data=bruto)
+    serializer.is_valid(raise_exception=True)
+    return serializer.validated_data['year'], serializer.validated_data['month']
+
+
 class CategoryPartsView(APIView):
     """
     `PUT /salary/category-parts/`: grava a parte de uma categoria com
@@ -263,33 +282,62 @@ class CategoryPartsView(APIView):
     para todos os meses (PLANO-04, PMES-20). O `account` opcional é a conta
     da categoria no pote (AD-068): uma das contas dele, ou nulo para a
     primeira; fora do pote, 400. Sem `account`, mudar de pote zera a conta.
-    Devolve a escolha gravada; o plano do mês recalculado vem do
-    `GET /salary/month-plan/`.
+    Com `year` e `month` opcionais, devolve também `month_plan`.
     """
     permission_classes = PERMISSOES_DO_PLANEJAMENTO
 
     def put(self, request):
         dados = validar(CategoryPartSerializer, request)
+        mes = _mes_opcional(request)
         parte = dados['part']
         extra = {'conta': dados['account']} if 'account' in dados else {}
         planejamento.mover(request.user, dados['category'], parte, **extra)
         gravada = CategoriaNaParte.objects.get(gestao__user=request.user, categoria=dados['category'])
-        return Response({
+        corpo = {
             'category': str(dados['category'].pk), 'part': str(parte.pk) if parte else None,
             'account': str(gravada.conta_id) if gravada.conta_id else None,
-        })
+        }
+        if mes is not None:
+            corpo['month_plan'] = planejamento.montar(request.user, *mes)
+        return Response(corpo)
+
+
+class CategoryPartsBulkView(APIView):
+    """
+    `PUT /salary/category-parts/bulk/`: move várias categorias de uma vez em
+    `{items: [{category, part, account?}], year?, month?}` dentro de uma
+    transação atômica.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def put(self, request):
+        dados = validar(CategoryPartBulkSerializer, request)
+        itens = dados['items']
+        with transaction.atomic():
+            for item in itens:
+                extra = {'conta': item['account']} if 'account' in item else {}
+                planejamento.mover(request.user, item['category'], item['part'], **extra)
+        corpo = {'updated': len(itens)}
+        if 'year' in dados and 'month' in dados:
+            corpo['month_plan'] = planejamento.montar(request.user, dados['year'], dados['month'])
+        return Response(corpo)
 
 
 class CategoryPartsAcceptSuggestionsView(APIView):
     """
     `POST /salary/category-parts/accept-suggestions/`: grava o pote sugerido
     de todas as categorias "A distribuir" que têm sugestão e devolve
-    `{accepted}`, quantas foram gravadas (PMES-18). Chamar de novo grava zero.
+    `{accepted}` (PMES-18). Com `year` e `month` opcionais, inclui `month_plan`.
     """
     permission_classes = PERMISSOES_DO_PLANEJAMENTO
 
     def post(self, request):
-        return Response({'accepted': planejamento.aceitar_sugestoes(request.user)})
+        mes = _mes_opcional(request)
+        aceitas = planejamento.aceitar_sugestoes(request.user)
+        corpo = {'accepted': aceitas}
+        if mes is not None:
+            corpo['month_plan'] = planejamento.montar(request.user, *mes)
+        return Response(corpo)
 
 
 class MonthPlanWizardView(APIView):
@@ -307,23 +355,29 @@ class MonthPlanWizardView(APIView):
 
 class MonthPlanView(ParametrosConhecidosMixin, APIView):
     """
-    `GET /salary/month-plan/?year=&month=`: o plano de qualquer mês, por
-    padrão o atual (PLANO-14 a PLANO-25, PLANO-32 a PLANO-34).
+    `GET /salary/month-plan/?year=&month=&include=undoable_divisions`: o plano de
+    qualquer mês, por padrão o atual (PLANO-14 a PLANO-25, PLANO-32 a PLANO-34).
 
     `PUT /salary/month-plan/`: grava o valor esperado do mês com `{year,
     month, expected_amount}` (PLANO-17), só no mês atual e no seguinte
     (PLANO-25). Devolve o plano do mês, como o `GET`.
     """
     permission_classes = PERMISSOES_DO_PLANEJAMENTO
-    parametros_permitidos = frozenset({'year', 'month'})
+    parametros_permitidos = frozenset({'year', 'month', 'include'})
 
     def get(self, request):
         serializer = MonthQuerySerializer(data=request.query_params)
         serializer.is_valid(raise_exception=True)
+        incluir = request.query_params.get('include')
+        if incluir not in (None, '', 'undoable_divisions'):
+            raise ValidationError({'include': ['Valor inválido. Use undoable_divisions.']})
         ano, mes = regras.mes_atual()
         ano = serializer.validated_data.get('year', ano)
         mes = serializer.validated_data.get('month', mes)
-        return Response(planejamento.montar(request.user, ano, mes))
+        corpo = planejamento.montar(request.user, ano, mes)
+        if incluir == 'undoable_divisions':
+            corpo['undoable_divisions'] = [divisao.divisao_em_json(r) for r in divisao.desfaziveis(request.user)]
+        return Response(corpo)
 
     def put(self, request):
         dados = validar(MonthPlanSerializer, request)
@@ -366,6 +420,23 @@ class MonthPlanIncomesView(ParametrosConhecidosMixin, APIView):
             request.user, dados['year'], dados['month'], dados['transactions'], dados['destinations'],
         )
         return Response(planejamento.montar(request.user, dados['year'], dados['month']))
+
+
+class MonthPlanIncomesConfirmSuggestedView(APIView):
+    """
+    `POST /salary/month-plan/incomes/confirm-suggested/`: confirma as entradas
+    sugeridas do mês com `{year, month}` em 1 clique e devolve o plano do mês.
+    """
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+
+    def post(self, request):
+        dados = mes_planejavel(request, MonthSerializer)
+        ano, mes = dados['year'], dados['month']
+        if not entradas.escolhidas(request.user, ano, mes):
+            sugestoes = entradas.sugeridas(request.user, ano, mes)
+            if sugestoes:
+                entradas.confirmar(request.user, ano, mes, sugestoes, {})
+        return Response(planejamento.montar(request.user, ano, mes))
 
 
 class MonthPlanIncomeDestinationView(APIView):

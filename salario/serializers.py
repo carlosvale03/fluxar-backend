@@ -208,8 +208,9 @@ class DivisionPreviewSerializer(serializers.Serializer):
         queryset=Transaction.objects.all(), not_found_message=RECEBIMENTO_NAO_ENCONTRADO,
     )
     adjustments = AdjustmentsField(required=False, default=dict)
-    # Sem `outflows`, nenhuma saída é descontada
+    # Sem `outflows`, nenhuma saída é descontada (a menos que `auto_suggest_outflows=True`)
     outflows = OutflowsField(required=False, allow_null=True, default=dict)
+    auto_suggest_outflows = serializers.BooleanField(required=False, default=False)
 
 
 class DivisionCreateSerializer(DivisionPreviewSerializer):
@@ -267,6 +268,18 @@ class CategoryPartSerializer(serializers.Serializer):
             contas = contas_do_pote(parte) if parte is not None and parte.tipo_de_destino == CONTA else []
             if str(conta.pk) not in contas:
                 raise serializers.ValidationError({'account': [CONTA_FORA_DO_POTE]})
+        return attrs
+
+
+class CategoryPartBulkSerializer(serializers.Serializer):
+    """Atualização em lote das partes/contas de várias categorias (poucos cliques)."""
+    items = CategoryPartSerializer(many=True)
+    year = serializers.IntegerField(min_value=2000, max_value=9999, required=False)
+    month = serializers.IntegerField(min_value=1, max_value=12, required=False)
+
+    def validate(self, attrs):
+        if ('year' in attrs) != ('month' in attrs):
+            raise serializers.ValidationError({'detail': 'Informe year e month juntos.'})
         return attrs
 
 

@@ -617,6 +617,7 @@ def montar(usuario, ano, mes):
         # As entradas que formam o total (PMES-07, PMES-08)
         'incomes': entradas.entradas_em_json(usuario, ano, mes, origem, do_total, partes, destinos=destinos),
         'incomes_confirmed': origem == entradas.ENTRADAS,
+        'suggested_income_ids': [str(t.pk) for t in do_total] if origem == entradas.SUGESTAO else [],
         # O que passa pelas regras do plano: as entradas "Dividir" ou o valor esperado (AD-066)
         'incomes_split_total': dinheiro(a_dividir) if a_dividir is not None else None,
         # Só dica, nunca o total (PMES-13)
@@ -634,6 +635,7 @@ def montar(usuario, ano, mes):
         },
         # Sem escolha gravada: fora de todos os potes até o usuário escolher (PMES-15 a PMES-17, PMES-23)
         'to_distribute': [a_distribuir_em_json(linha) for linha in a_distribuir],
+        'suggestions_count': sum(1 for p in sugestoes.values() if p is not None),
         'apply_preview': previa_da_aplicacao(usuario, ano, mes, linhas),
         'has_active_divisions': tem_divisoes_ativas,
         'unlinked_transferred': dinheiro(transferido_sem_pote),
