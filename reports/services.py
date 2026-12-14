@@ -4,15 +4,16 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import models
 from django.db.models import Sum, Q, Count, Avg, F, Case, When
 from django.db.models.functions import Coalesce, TruncMonth, ExtractWeekDay
-from accounts.faturas import dia_no_mes, fatura_da_compra, limite_disponivel
-from accounts.models import Account, CreditCard
+from accounts.faturas import dia_no_mes, fatura_da_compra, limite_disponivel, mes_seguinte
+from accounts.models import Account, CreditCard, CreditCardInvoice
 from core.datas import hoje
+from core.travas import acesso
 from core.valores import dinheiro
 from . import regras
 from .models import FocusedMonitorItem
 from transactions.classes import mapa_de_classes
 from transactions.filtros import TIPOS_DE_DESPESA
-from transactions.models import Transaction, Category, Tag
+from transactions.models import Transaction, Category, Tag, RecurringTransaction
 from budgets.models import Budget
 from budgets.services import BudgetService
 
@@ -183,6 +184,54 @@ def gastos_puxados(user, start_date, end_date):
         }
         for grupo in sorted(grupos.values(), key=ordem)
     ]
+
+
+def _ocorrencias_recorrencia_no_intervalo(rec, inicio, fim):
+    """Quantidade de ocorrências previstas de `rec` dentro de `[inicio, fim]`."""
+    if fim < inicio or rec.start_date > fim or (rec.end_date and rec.end_date < inicio):
+        return 0
+    limite_fim = min(fim, rec.end_date) if rec.end_date else fim
+    if limite_fim < inicio:
+        return 0
+
+    freq = rec.frequency
+    if freq == 'DAILY':
+        primeiro = max(inicio, rec.start_date)
+        return (limite_fim - primeiro).days + 1 if limite_fim >= primeiro else 0
+
+    if freq == 'WEEKLY':
+        dias_offset = (inicio - rec.start_date).days
+        if dias_offset <= 0:
+            atual = rec.start_date
+        else:
+            semanas = (dias_offset + 6) // 7
+            atual = rec.start_date + timedelta(days=semanas * 7)
+        total_oc = 0
+        while atual <= limite_fim:
+            if atual >= inicio:
+                total_oc += 1
+            atual += timedelta(days=7)
+        return total_oc
+
+    if freq == 'MONTHLY':
+        total_oc = 0
+        ano, mes = inicio.year, inicio.month
+        while (ano, mes) <= (limite_fim.year, limite_fim.month):
+            data_oc = dia_no_mes(ano, mes, rec.start_date.day)
+            if rec.start_date <= data_oc <= limite_fim and data_oc >= inicio:
+                total_oc += 1
+            mes, ano = mes_seguinte(mes, ano)
+        return total_oc
+
+    if freq == 'YEARLY':
+        total_oc = 0
+        for ano in range(max(inicio.year, rec.start_date.year), limite_fim.year + 1):
+            data_oc = dia_no_mes(ano, rec.start_date.month, rec.start_date.day)
+            if rec.start_date <= data_oc <= limite_fim and data_oc >= inicio:
+                total_oc += 1
+        return total_oc
+
+    return 0
 
 
 class ReportService:
@@ -650,6 +699,7 @@ class ReportService:
         # 3. Inteligência de Investimentos (Baseada em Tipo de Conta)
         investment_accounts = Account.objects.filter(user=user, type='INVESTMENT', is_active=True)
         has_investments = investment_accounts.exists()
+        active_accounts_count = investment_accounts.count()
         total_invested = sum((acc.balance for acc in investment_accounts), Decimal('0.00'))
         monthly_history = []
         asset_allocation = []
@@ -684,229 +734,287 @@ class ReportService:
                         'color': colors[i % len(colors)]
                     })
 
-        # 4. Monitoramento Customizado (Foco Manual): o mês de `end_date` contra
-        # a média dos 6 meses do calendário anteriores que tiveram movimento
+        # 4. Monitoramento Customizado (Foco Manual): respeita trava do plano
         inicio_do_mes, fim_do_mes = regras.limites_do_mes(end_date.year, end_date.month)
-        meses_anteriores = regras.meses_do_calendario(inicio_do_mes - timedelta(days=1), 6)
-        inicio_da_media = regras.limites_do_mes(*meses_anteriores[0])[0]
-        fim_da_media = inicio_do_mes - timedelta(days=1)
-
-        items = FocusedMonitorItem.objects.filter(user=user)
         custom_monitoring = []
-        for item in items:
-            # Monitor ligado a categoria ou tag de outro usuário fica de fora (ISOL-15)
-            alvo = item.category or item.tag
-            if alvo.user_id != user.id:
-                continue
-            name = item.category.name if item.category else item.tag.name
+        if acesso(user).recurso_liberado('monitor_de_foco'):
+            meses_anteriores = regras.meses_do_calendario(inicio_do_mes - timedelta(days=1), 6)
+            inicio_da_media = regras.limites_do_mes(*meses_anteriores[0])[0]
+            fim_da_media = inicio_do_mes - timedelta(days=1)
 
-            # Se for categoria, buscamos ela e todas as subcategorias recursivamente
-            if item.category:
-                def get_all_child_categories(cat_id):
-                    all_ids = [cat_id]
-                    # Só subcategorias do usuário (ISOL-14)
-                    children = Category.objects.filter(parent_id=cat_id, user=user).values_list('id', flat=True)
-                    for child_id in children:
-                        all_ids.extend(get_all_child_categories(child_id))
-                    return all_ids
+            items = FocusedMonitorItem.objects.filter(user=user)
+            for item in items:
+                # Monitor ligado a categoria ou tag de outro usuário fica de fora (ISOL-15)
+                alvo = item.category or item.tag
+                if alvo is None or alvo.user_id != user.id:
+                    continue
+                name = item.category.name if item.category else item.tag.name
 
-                category_ids = get_all_child_categories(item.category_id)
-                target_filter = Q(category_id__in=category_ids)
-            else:
-                target_filter = Q(tags__id=item.tag_id)
+                # Se for categoria, buscamos ela e todas as subcategorias recursivamente
+                if item.category:
+                    def get_all_child_categories(cat_id):
+                        all_ids = [cat_id]
+                        # Só subcategorias do usuário (ISOL-14)
+                        children = Category.objects.filter(parent_id=cat_id, user=user).values_list('id', flat=True)
+                        for child_id in children:
+                            all_ids.extend(get_all_child_categories(child_id))
+                        return all_ids
 
-            # Consumo líquido pelas regras comuns: despesas menos as receitas
-            # (reembolsos) do alvo
-            def consumo(inicio, fim):
-                return (
-                    regras.total(regras.despesas(user, inicio, fim).filter(target_filter))
-                    - regras.total(regras.receitas(user, inicio, fim).filter(target_filter))
-                )
+                    category_ids = get_all_child_categories(item.category_id)
+                    target_filter = Q(category_id__in=category_ids)
+                else:
+                    target_filter = Q(tags__id=item.tag_id)
 
-            current_month_total = consumo(inicio_do_mes, fim_do_mes)
+                # Consumo líquido pelas regras comuns: despesas menos as receitas (reembolsos) do alvo
+                def consumo(inicio, fim):
+                    return (
+                        regras.total(regras.despesas(user, inicio, fim).filter(target_filter))
+                        - regras.total(regras.receitas(user, inicio, fim).filter(target_filter))
+                    )
 
-            # Média só dos meses anteriores que tiveram movimentação (máx 6)
-            meses_com_movimento = set()
-            for qs, campo in (
-                (regras.despesas(user, inicio_da_media, fim_da_media), 'report_date'),
-                (regras.receitas(user, inicio_da_media, fim_da_media), 'date'),
-            ):
-                meses_com_movimento |= {
-                    (m.year, m.month) for m in qs.filter(target_filter).annotate(m=TruncMonth(campo)).values_list('m', flat=True)
-                }
-            average = consumo(inicio_da_media, fim_da_media) / max(1, len(meses_com_movimento))
+                current_month_total = consumo(inicio_do_mes, fim_do_mes)
 
-            # Ajuste de status: 'success' | 'warning' | 'error'
-            status = 'success'
-            if average > 0:
-                if current_month_total > average * Decimal('1.2'): status = 'warning'
-                if current_month_total > average * Decimal('1.5'): status = 'error'
-            elif current_month_total > 0:
-                # Se não tem média mas tem gasto agora, marcamos como atenção (item novo ou recorrente)
-                status = 'warning'
+                # Média só dos meses anteriores que tiveram movimentação (máx 6)
+                meses_com_movimento = set()
+                for qs, campo in (
+                    (regras.despesas(user, inicio_da_media, fim_da_media), 'report_date'),
+                    (regras.receitas(user, inicio_da_media, fim_da_media), 'date'),
+                ):
+                    meses_com_movimento |= {
+                        (m.year, m.month) for m in qs.filter(target_filter).annotate(m=TruncMonth(campo)).values_list('m', flat=True)
+                    }
+                average = consumo(inicio_da_media, fim_da_media) / max(1, len(meses_com_movimento))
 
-            custom_monitoring.append({
-                'id': str(item.id),
-                'name': name,
-                'type': 'category' if item.category else 'tag',
-                'icon': item.category.icon if item.category else None,
-                'color': item.category.color if item.category else item.tag.color,
-                'current_month': dinheiro(current_month_total),
-                'average_month': dinheiro(average),
-                'status': status
-            })
+                # Ajuste de status: 'success' | 'warning' | 'error'
+                status = 'success'
+                if average > 0:
+                    if current_month_total > average * Decimal('1.2'):
+                        status = 'warning'
+                    if current_month_total > average * Decimal('1.5'):
+                        status = 'error'
+                elif current_month_total > 0:
+                    status = 'warning'
 
-        # 5. Próximo Grande Gasto (Predição Inteligente)
-        # Média por transação (para definir o que é "grande")
+                custom_monitoring.append({
+                    'id': str(item.id),
+                    'name': name,
+                    'type': 'category' if item.category else 'tag',
+                    'icon': item.category.icon if item.category else None,
+                    'color': item.category.color if item.category else item.tag.color,
+                    'current_month': dinheiro(current_month_total),
+                    'average_month': dinheiro(average),
+                    'status': status
+                })
+
+        # 5. Próximo Grande Gasto (Predição Inteligente: pendentes + faturas + recorrências/padrões)
         avg_txn = regras.despesas(user, *todas_as_datas).aggregate(Avg('amount'))['amount__avg'] or Decimal('0.00')
+        threshold_big = avg_txn * Decimal('1.2')
+        window_end = end_date + timedelta(days=45)
 
-        # Pool de Candidatos (Data de Projeção -> {amount, items})
-        candidates = {} # d_str -> {'amount': Decimal, 'desc': [str]}
+        candidates = {}  # d_str -> {'amount': Decimal, 'desc': [str], 'sources': set[str]}
 
-        # B. Despesas pendentes agendadas nos próximos 45 dias ("A pagar", REL-04)
-        future_txns = regras.a_pagar(
-            user, end_date + timedelta(days=1), end_date + timedelta(days=45),
-        ).filter(amount__gt=avg_txn * Decimal('1.2')).select_related('category')
+        def _add_candidate(d_obj, val, desc_label, source):
+            d_str = d_obj.strftime('%Y-%m-%d')
+            entry = candidates.setdefault(d_str, {'amount': Decimal('0.00'), 'desc': [], 'sources': set()})
+            entry['amount'] += val
+            entry['desc'].append(desc_label)
+            entry['sources'].add(source)
 
+        # A. Despesas pendentes agendadas nos próximos 45 dias ("A pagar", REL-04)
+        future_txns = list(
+            regras.a_pagar(user, end_date + timedelta(days=1), window_end)
+            .filter(amount__gt=threshold_big)
+            .select_related('category')
+        )
         for t in future_txns:
-            d_str = t.date.strftime('%Y-%m-%d')
-            if d_str not in candidates: candidates[d_str] = {'amount': Decimal('0'), 'desc': []}
-            candidates[d_str]['amount'] += t.amount
-            # Categoria de outro usuário conta como ausente (ISOL-15)
             proprio = t.category and t.category.user_id == user.id
-            candidates[d_str]['desc'].append(t.category.name if proprio else 'Geral')
+            _add_candidate(t.date, t.amount, t.category.name if proprio else 'Geral', 'pending')
 
-        # C. Detecção de Padrões (Recorrência nos 3 meses do calendário até
-        # `end_date`, janela de 5 dias), pela data das despesas no relatório
+        # B. Faturas de cartão abertas/fechadas com vencimento nos próximos 45 dias
+        faturas_proximas = list(
+            CreditCardInvoice.objects.filter(
+                card__user=user, card__is_active=True, status__in=['OPEN', 'CLOSED'],
+                due_date__gt=end_date, due_date__lte=window_end,
+            ).select_related('card')
+        )
+        if faturas_proximas:
+            pendentes_por_fatura = dict(
+                Transaction.objects.filter(
+                    user=user, type='CREDIT_CARD', status='PENDING',
+                    invoice_id__in=[f.pk for f in faturas_proximas],
+                ).values('invoice_id').annotate(total=Sum('amount')).values_list('invoice_id', 'total')
+            )
+            for inv in faturas_proximas:
+                inv_amt = pendentes_por_fatura.get(inv.pk, Decimal('0.00'))
+                if inv_amt > threshold_big:
+                    _add_candidate(inv.due_date, inv_amt, f"Fatura {inv.card.name}", 'invoice')
+
+        # C. Série recorrente ativa nos próximos 45 dias (restante do mês atual + próximo mês)
+        recs_ativas = list(
+            RecurringTransaction.objects.filter(user=user, is_active=True, type='EXPENSE', amount__gt=threshold_big)
+            .select_related('category')
+        )
+        geradas_recs = {
+            (row['recurring_source_id'], row['date'])
+            for row in Transaction.objects.filter(
+                user=user, recurring_source__in=recs_ativas,
+                date__gt=end_date, date__lte=window_end,
+            ).values('recurring_source_id', 'date')
+        }
+        rec_covered_cat_dates = set()
+        for rec in recs_ativas:
+            proprio = rec.category and rec.category.user_id == user.id
+            cat_label = rec.category.name if proprio else (rec.description or 'Geral')
+            curr_d = end_date + timedelta(days=1)
+            while curr_d <= window_end:
+                if _ocorrencias_recorrencia_no_intervalo(rec, curr_d, curr_d) > 0:
+                    if (rec.pk, curr_d) not in geradas_recs:
+                        _add_candidate(curr_d, rec.amount, cat_label, 'recurring')
+                    if rec.category_id:
+                        rec_covered_cat_dates.add((rec.category_id, curr_d))
+                curr_d += timedelta(days=1)
+
+        # D. Detecção de Padrões históricos (restante do mês atual e mês seguinte)
         inicio_do_padrao = regras.limites_do_mes(*regras.meses_do_calendario(end_date, 3)[0])[0]
         history = regras.despesas(user, inicio_do_padrao, end_date).select_related('category')
 
-        # Agrupar por categoria -> { (year, month) -> [ (day, amount) ] }
         cat_months = {}
         for h in history:
             cat_id = h.category_id or "root"
             m_key = (h.report_date.year, h.report_date.month)
-            if cat_id not in cat_months: cat_months[cat_id] = {}
-            if m_key not in cat_months[cat_id]: cat_months[cat_id][m_key] = []
-            cat_months[cat_id][m_key].append({'day': h.report_date.day, 'amount': h.amount})
+            cat_months.setdefault(cat_id, {}).setdefault(m_key, []).append({'day': h.report_date.day, 'amount': h.amount})
 
-        # Mês seguinte ao de `end_date`, para a projeção
-        target_month = end_date.month + 1 if end_date.month < 12 else 1
-        target_year = end_date.year if end_date.month < 12 else end_date.year + 1
+        next_m, next_y = mes_seguinte(end_date.month, end_date.year)
+        meses_projecao = [(end_date.year, end_date.month), (next_y, next_m)]
 
-        # Analisar padrões em cada categoria
         for cat_id, months in cat_months.items():
-            if len(months) < 2: continue # Precisa de pelo menos 2 meses de dados
-
-            # Em cada mês, o maior gasto dessa categoria (como "Aluguel" ou "Escola")
+            if len(months) < 2:
+                continue
             month_pikes = [max(txns, key=lambda x: x['amount']) for txns in months.values()]
-
             days = [p['day'] for p in month_pikes]
             avg_val = sum((p['amount'] for p in month_pikes), Decimal('0.00')) / len(month_pikes)
 
-            # Se a variação entre os dias for pequena (janela de 5 dias)
-            if max(days) - min(days) <= 5 and avg_val > avg_txn * Decimal('1.2'):
-                # Projeta no próximo mês, no dia médio, ou no último dia do mês
-                # quando ele não existe (REL-11, AD-006)
-                proj_date = dia_no_mes(target_year, target_month, sum(days) // len(days))
-                if proj_date > end_date:
-                    d_str = proj_date.strftime('%Y-%m-%d')
-                    if d_str not in candidates: candidates[d_str] = {'amount': Decimal('0'), 'desc': []}
+            if max(days) - min(days) <= 5 and avg_val > threshold_big:
+                avg_day = sum(days) // len(days)
+                cat_obj = Category.objects.filter(id=cat_id, user=user).first() if cat_id != "root" else None
+                for p_ano, p_mes in meses_projecao:
+                    proj_date = dia_no_mes(p_ano, p_mes, avg_day)
+                    if end_date < proj_date <= window_end:
+                        if (cat_id, proj_date) in rec_covered_cat_dates:
+                            continue
+                        if not any(cat_id == t.category_id and t.date == proj_date for t in future_txns):
+                            _add_candidate(proj_date, avg_val, cat_obj.name if cat_obj else 'Geral', 'recurring')
 
-                    # Evitar duplicar se já houver agendado
-                    if not any(cat_id == t.category_id for t in future_txns if t.date == proj_date):
-                        candidates[d_str]['amount'] += avg_val
-                        # Só categoria do usuário (ISOL-15)
-                        cat_obj = Category.objects.filter(id=cat_id, user=user).first() if cat_id != "root" else None
-                        candidates[d_str]['desc'].append(cat_obj.name if cat_obj else 'Geral')
-
-        # D. Faturas de Cartão - Desativado para evitar duplicidade com transações manuais agendadas
-        # logic removed as per user feedback
-
-        # E. Selecionar o dia com Maior Pico Agregado
         next_expense_data = None
-        future_committed = Decimal('0.00')
         if candidates:
-            # Ordenar por maior montante e pegar o top 1
             sorted_candidates = sorted(candidates.items(), key=lambda x: x[1]['amount'], reverse=True)
             peak_date_str, peak_info = sorted_candidates[0]
 
-            unique_desc = list(set(peak_info['desc']))
+            unique_desc = list(dict.fromkeys(peak_info['desc']))
             desc_str = ", ".join(unique_desc[:3])
-            if len(unique_desc) > 3: desc_str += "..."
+            if len(unique_desc) > 3:
+                desc_str += "..."
 
-            future_committed = peak_info['amount']
+            sources = peak_info['sources']
+            source_type = 'invoice' if 'invoice' in sources else ('pending' if 'pending' in sources else 'recurring')
+
             next_expense_data = {
                 'description': f"Pico Previsto: {desc_str}" if len(unique_desc) > 1 else unique_desc[0],
                 'amount': dinheiro(peak_info['amount']),
                 'date': peak_date_str,
-                'category': "Multiples" if len(unique_desc) > 1 else unique_desc[0]
+                'category': "Multiples" if len(unique_desc) > 1 else unique_desc[0],
+                'source_type': source_type,
             }
 
-        # 6. Simulador de Liberdade Financeira (Projeção): aporte mensal médio
-        # dos últimos 3 meses do histórico de investimentos
-        recent_aportes = [h['contribution'] for h in monthly_history[-3:]]
-        avg_pmt = sum(recent_aportes, Decimal('0.00')) / len(recent_aportes) if recent_aportes else Decimal('0.00')
+        # 6. Simulador de Liberdade Financeira (Projeção): aporte LÍQUIDO médio (aportes - resgates) dos últimos 3 meses
+        recent_net_aportes = [h['contribution'] - h['returns'] for h in monthly_history[-3:]]
+        avg_pmt = max(
+            Decimal('0.00'),
+            (sum(recent_net_aportes, Decimal('0.00')) / len(recent_net_aportes)) if recent_net_aportes else Decimal('0.00'),
+        )
 
-        annual_rate = Decimal('0.08') # 8% ao ano
+        annual_rate = Decimal('0.08')
         monthly_rate = (Decimal('1') + annual_rate) ** (Decimal('1') / Decimal('12')) - Decimal('1')
 
         pv = total_invested
         projections = []
-        for years in [1, 5, 10, 20]:
-            months = years * 12
-            # Fórmula de Juros Compostos com Aportes Mensais: FV = PV*(1+r)^n + PMT * (((1+r)^n - 1) / r)
-            if monthly_rate > 0:
-                fv = pv * (1 + monthly_rate)**months + avg_pmt * (((1 + monthly_rate)**months - 1) / monthly_rate)
-            else:
-                fv = pv + (avg_pmt * months)
+        if pv > 0 or avg_pmt > 0:
+            for years in [1, 5, 10, 20]:
+                months = years * 12
+                if monthly_rate > 0:
+                    fv = pv * (1 + monthly_rate) ** months + avg_pmt * (((1 + monthly_rate) ** months - 1) / monthly_rate)
+                else:
+                    fv = pv + (avg_pmt * months)
 
-            projections.append({
-                'years': years,
-                'label': f"{years} {'Ano' if years == 1 else 'Anos'}",
-                'value': dinheiro(fv)
-            })
+                projections.append({
+                    'years': years,
+                    'label': f"{years} {'Ano' if years == 1 else 'Anos'}",
+                    'value': dinheiro(fv)
+                })
 
-        # 7. Análise de Gastos Fixos vs Variáveis
-        # Palavras-chave expandidas para detecção inteligente
+        # 7. Análise de Gastos Fixos vs Variáveis (prioriza ClasseDeDespesa; fallback keywords limpo)
         fixed_keywords = [
             'aluguel', 'condomínio', 'assinatura', 'internet', 'luz', 'água',
             'seguro', 'escola', 'faculdade', 'academia', 'telefone', 'celular',
-            'netflix', 'spotify', 'saúde', 'plano', 'cursinho', 'aluguel', 'mensalidade'
+            'netflix', 'spotify', 'saúde', 'plano', 'cursinho', 'mensalidade'
         ]
 
         fixed_q = Q(recurring_source__isnull=False)
         for kw in fixed_keywords:
-            # Nome de categoria de outro usuário não classifica o gasto (ISOL-15)
             fixed_q |= Q(category__user=user, category__name__icontains=kw) | Q(description__icontains=kw)
 
-        # Despesas do período escolhido pelo usuário, pelas regras comuns
         period_expenses = regras.despesas(user, start_date, end_date)
-        fixed_expenses = regras.total(period_expenses.filter(fixed_q))
         total_period_exp = regras.total(period_expenses)
+        used_hist_fallback = False
 
-        # Se o período selecionado for pequeno e estiver vazio (ex: início do mês), buscamos média histórica
+        base_expenses_qs = period_expenses
         if total_period_exp == 0 and (end_date - start_date).days <= 31:
-            # Fallback histórico (últimos 90 dias)
             hist_expenses = regras.despesas(user, end_date - timedelta(days=90), end_date)
-            fixed_expenses = regras.total(hist_expenses.filter(fixed_q)) / 3
+            base_expenses_qs = hist_expenses
             total_period_exp = regras.total(hist_expenses) / 3
+            used_hist_fallback = total_period_exp > 0
+
+        mapa_classes = mapa_de_classes(user)
+        essencial_cat_ids = [
+            cid for cid, cls in mapa_classes.items()
+            if cls is not None and cls.nome_normalizado == 'essencial'
+        ]
+        classed_cat_ids = [cid for cid, cls in mapa_classes.items() if cls is not None]
+
+        if classed_cat_ids and base_expenses_qs.filter(category_id__in=classed_cat_ids).exists():
+            fixed_filter = Q(category_id__in=essencial_cat_ids) | (~Q(category_id__in=classed_cat_ids) & fixed_q)
+            fixed_basis = 'expense_classes'
+        else:
+            fixed_filter = fixed_q
+            fixed_basis = 'keywords'
+
+        fixed_expenses = regras.total(base_expenses_qs.filter(fixed_filter))
+        if used_hist_fallback:
+            fixed_expenses = fixed_expenses / 3
 
         variable_expenses = max(Decimal('0.00'), total_period_exp - fixed_expenses)
 
-        # 8. Gasto Diário Seguro
-        expected_income = ReportService._get_expected_income(user, end_date.month, end_date.year, end_date=end_date)
-
-        available_for_month = max(Decimal('0.00'), expected_income - total_period_exp - future_committed)
+        # 8. Gasto Diário Seguro (sempre no mês corrente, independente do `period` dos gráficos)
+        hoje_ref = hoje()
+        cur_inicio_mes, cur_fim_mes = regras.limites_do_mes(hoje_ref.year, hoje_ref.month)
+        expected_income = ReportService._get_expected_income(user, hoje_ref.month, hoje_ref.year, end_date=hoje_ref)
+        cur_month_exp = regras.total(regras.despesas(user, cur_inicio_mes, cur_fim_mes))
+        cur_month_pending = regras.total(regras.a_pagar(user, cur_inicio_mes, cur_fim_mes))
+        open_invoices_due_this_month = regras.total(
+            Transaction.objects.filter(
+                user=user, type='CREDIT_CARD', status='PENDING',
+                invoice__due_date__gte=cur_inicio_mes, invoice__due_date__lte=cur_fim_mes,
+            ).exclude(invoice__status='PAID').exclude(report_date__gte=cur_inicio_mes, report_date__lte=cur_fim_mes)
+        )
+        committed_this_month = cur_month_pending + open_invoices_due_this_month
+        available_for_month = max(Decimal('0.00'), expected_income - cur_month_exp - committed_this_month)
 
         import calendar
-        _, last_day = calendar.monthrange(end_date.year, end_date.month)
-        remaining_days = max(1, last_day - end_date.day)
-
+        _, last_day = calendar.monthrange(hoje_ref.year, hoje_ref.month)
+        remaining_days = max(1, last_day - hoje_ref.day)
         safe_daily_spend = available_for_month / remaining_days
 
-        # 9. Análise de Risco (Perfil de Volatilidade)
-        # Gastos dos 6 meses do calendário até `end_date`, para o desvio padrão
+        # 9. Análise de Risco (Perfil de Volatilidade cruzado com Reserva real)
         inicio_do_risco = regras.limites_do_mes(*regras.meses_do_calendario(end_date, 6)[0])[0]
         despesas_do_risco = regras.despesas(user, inicio_do_risco, end_date)
         expense_history = [
@@ -914,8 +1022,8 @@ class ReportService:
         ]
 
         risk_level = 'Baixa'
+        ideal_months = 6
         volatility_score = Decimal('0')
-        recommendation = "Sua reserva de 6 meses é adequada para seu perfil estável."
         sensitive_category = None
 
         if len(expense_history) >= 2:
@@ -926,39 +1034,138 @@ class ReportService:
 
             if volatility_score > Decimal('0.25'):
                 risk_level = 'Alta'
-                recommendation = "Devido à alta volatilidade nos seus gastos, recomendamos elevar sua reserva para 10-12 meses."
+                ideal_months = 10
             elif volatility_score > Decimal('0.15'):
                 risk_level = 'Média'
-                recommendation = "Seu perfil apresenta oscilações moderadas. Uma reserva de 8 meses traria mais segurança."
+                ideal_months = 8
 
-            # Detecção de Sazonalidade (Categoriacom maior desvio)
-            cat_variance = despesas_do_risco.annotate(
-                # Categoria de outro usuário conta como ausente (ISOL-15)
-                category_name=Case(When(category__user=user, then=F('category__name')))
-            ).values('category_name').annotate(
-                avg=Avg('amount'),
-                count=Count('id')
-            ).filter(count__gt=2)
+            # Categoria sensível pelos gastos variáveis (prioriza maior volume + variabilidade mensal)
+            variaveis_qs = despesas_do_risco.exclude(fixed_filter).annotate(
+                cat_name=Case(When(category__user=user, then=F('category__name')))
+            ).filter(cat_name__isnull=False)
+            cat_monthly = {}
+            for row in variaveis_qs.annotate(m=TruncMonth('report_date')).values('cat_name', 'm').annotate(
+                total=Sum('amount'), count=Count('id')
+            ):
+                info = cat_monthly.setdefault(row['cat_name'], {'months': [], 'count': 0})
+                info['months'].append(row['total'])
+                info['count'] += row['count']
 
-            if cat_variance:
-                # Simplificação: pegar a categoria com maior volume que não seja fixa
-                sensitive_category = cat_variance.order_by('-avg').first()['category_name']
+            if cat_monthly:
+                scored_cats = []
+                for c_name, info in cat_monthly.items():
+                    if info['count'] < 2 and len(cat_monthly) > 1:
+                        continue
+                    vol = sum(info['months'], Decimal('0.00'))
+                    spread = (max(info['months']) - min(info['months'])) if len(info['months']) >= 2 else vol
+                    scored_cats.append((vol + spread, c_name))
+                if scored_cats:
+                    scored_cats.sort(reverse=True)
+                    sensitive_category = scored_cats[0][1]
 
-        # 10. Gastos por Dia da Semana (Migrado para Premium) - Agora como Média
-        # Buscamos a data da primeira despesa para ajustar o período de média se necessário
+        saude_risco = ReportService.get_financial_health_metrics(
+            user, Decimal('0.00'), cur_month_exp, start_date=inicio_do_mes, end_date=end_date,
+        )
+        cur_liquidity = Decimal(str(saude_risco['liquidity_ratio']))
+        if cur_liquidity <= 0:
+            recommendation = (
+                f"Você ainda não possui reserva de liquidez mapeada. Para o seu perfil de oscilação ({risk_level.lower()}), "
+                f"a meta recomendada é acumular {ideal_months} meses de gastos."
+            )
+        elif cur_liquidity < ideal_months:
+            faltam = (Decimal(str(ideal_months)) - cur_liquidity).quantize(Decimal('0.1'))
+            recommendation = (
+                f"Sua reserva atual cobre {cur_liquidity:.1f} meses. Para o seu nível de oscilação ({risk_level.lower()}), "
+                f"faltam {faltam} meses para atingir a meta recomendada de {ideal_months} meses."
+            )
+        else:
+            recommendation = (
+                f"Sua reserva atual de {cur_liquidity:.1f} meses atende a meta de {ideal_months} meses "
+                f"para o seu perfil ({risk_level.lower()})."
+            )
+
+        # 10. Radar de Comprometimento Futuro (6 meses: mês atual + 5)
+        meses_radar = [(hoje_ref.year, hoje_ref.month)]
+        r_m, r_y = hoje_ref.month, hoje_ref.year
+        for _ in range(5):
+            r_m, r_y = mes_seguinte(r_m, r_y)
+            meses_radar.append((r_y, r_m))
+
+        radar_start = regras.limites_do_mes(*meses_radar[0])[0]
+        radar_end = regras.limites_do_mes(*meses_radar[-1])[1]
+        radar_keys = set(meses_radar)
+
+        invoices_by_month = {}
+        for row in (
+            Transaction.objects.filter(
+                user=user, type='CREDIT_CARD', status='PENDING',
+                invoice__due_date__gte=radar_start, invoice__due_date__lte=radar_end,
+            )
+            .exclude(invoice__status='PAID')
+            .values('invoice__year', 'invoice__month')
+            .annotate(total=Sum('amount'))
+        ):
+            invoices_by_month[(row['invoice__year'], row['invoice__month'])] = row['total']
+
+        pending_by_month = {
+            (row['m'].year, row['m'].month): row['total']
+            for row in regras.a_pagar(user, max(radar_start, hoje_ref + timedelta(days=1)), radar_end)
+            .annotate(m=TruncMonth('date'))
+            .values('m')
+            .annotate(total=Sum('amount'))
+        }
+
+        recs_radar = list(RecurringTransaction.objects.filter(user=user, is_active=True, type='EXPENSE'))
+        materialized_recs = {
+            (row['recurring_source_id'], row['m'].year, row['m'].month)
+            for row in Transaction.objects.filter(
+                user=user, recurring_source__in=recs_radar,
+                date__gte=radar_start, date__lte=radar_end,
+            )
+            .annotate(m=TruncMonth('date'))
+            .values('recurring_source_id', 'm')
+        }
+
+        recurring_by_month = {k: Decimal('0.00') for k in radar_keys}
+        for ano, mes in meses_radar:
+            ini_r, fim_r = regras.limites_do_mes(ano, mes)
+            if (ano, mes) == (hoje_ref.year, hoje_ref.month):
+                ini_r = hoje_ref + timedelta(days=1)
+            for rec in recs_radar:
+                if (rec.pk, ano, mes) in materialized_recs:
+                    continue
+                oc = _ocorrencias_recorrencia_no_intervalo(rec, ini_r, fim_r)
+                if oc > 0:
+                    recurring_by_month[(ano, mes)] += rec.amount * Decimal(oc)
+
+        future_commitment_radar = []
+        for ano, mes in meses_radar:
+            inv_v = invoices_by_month.get((ano, mes), Decimal('0.00'))
+            rec_v = recurring_by_month.get((ano, mes), Decimal('0.00'))
+            pend_v = pending_by_month.get((ano, mes), Decimal('0.00'))
+            tot_v = inv_v + rec_v + pend_v
+            pct = float(((tot_v / expected_income) * Decimal('100')).quantize(Decimal('0.1'))) if expected_income > 0 else 0.0
+            future_commitment_radar.append({
+                'month': f"{ano:04d}-{mes:02d}",
+                'label': date(ano, mes, 1).strftime('%b/%y'),
+                'invoices': dinheiro(inv_v),
+                'recurring': dinheiro(rec_v),
+                'pending': dinheiro(pend_v),
+                'total_committed': dinheiro(tot_v),
+                'expected_income': dinheiro(expected_income),
+                'commitment_pct': pct,
+            })
+
+        # 11. Gastos por Dia da Semana (Migrado para Premium) - Média por dia no período
         first_txn_date = regras.despesas(user, *todas_as_datas).aggregate(models.Min('report_date'))['report_date__min']
 
-        # O período de cálculo da média começa no máximo entre a start_date e a primeira transação
         calculation_start_date = start_date
         if first_txn_date and first_txn_date > start_date:
             calculation_start_date = first_txn_date
 
-        # Contamos quantas vezes cada dia da semana aparece no período efetivo de dados
         weekday_counts = {i: 0 for i in range(1, 8)}
         curr = calculation_start_date
         while curr <= end_date:
-            # ExtractWeekDay: 1 (Sun) to 7 (Sat)
-            # curr.weekday(): 0 (Mon) to 6 (Sun)
             django_wd = (curr.weekday() + 1) % 7 + 1
             weekday_counts[django_wd] += 1
             curr += timedelta(days=1)
@@ -984,7 +1191,9 @@ class ReportService:
         # Dinheiro como texto na saída (CONTRATO-16)
         investment_data = {
             'has_investments_account': has_investments,
+            'active_accounts_count': active_accounts_count,
             'total_invested': dinheiro(total_invested),
+            'base_monthly_contribution': dinheiro(avg_pmt),
             'monthly_history': [
                 {**mes, 'contribution': dinheiro(mes['contribution']), 'returns': dinheiro(mes['returns'])}
                 for mes in monthly_history
@@ -1007,15 +1216,21 @@ class ReportService:
             'custom_monitoring': custom_monitoring,
             'next_big_expense': next_expense_data,
             'financial_freedom_projection': projections,
+            'future_commitment_radar': future_commitment_radar,
             'fixed_vs_variable': {
                 'fixed': dinheiro(fixed_expenses),
                 'variable': dinheiro(variable_expenses),
-                'total': dinheiro(total_period_exp)
+                'total': dinheiro(total_period_exp),
+                'basis': fixed_basis,
+                'is_historical_fallback': used_hist_fallback,
             },
             'daily_spending_report': {
                 'safe_daily_spend': dinheiro(safe_daily_spend),
                 'remaining_days': remaining_days,
-                'available_for_month': dinheiro(available_for_month)
+                'available_for_month': dinheiro(available_for_month),
+                'expected_income': dinheiro(expected_income),
+                'spent_this_month': dinheiro(cur_month_exp),
+                'committed_this_month': dinheiro(committed_this_month),
             },
             'risk_analysis': risk_analysis,
             'spend_by_weekday': spend_by_weekday,
