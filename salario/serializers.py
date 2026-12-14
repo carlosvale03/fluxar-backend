@@ -263,7 +263,7 @@ class CategoryPartSerializer(serializers.Serializer):
         conta = attrs.get('account')
         if conta is not None:
             parte = attrs.get('part')
-            contas = contas_do_pote(parte) if parte is not None else []
+            contas = contas_do_pote(parte) if parte is not None and parte.tipo_de_destino == CONTA else []
             if str(conta.pk) not in contas:
                 raise serializers.ValidationError({'account': [CONTA_FORA_DO_POTE]})
         return attrs

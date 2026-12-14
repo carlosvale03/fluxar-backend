@@ -273,7 +273,7 @@ def a_completar_nas_contas(usuario, recebimento, resultado):
         return {}
     _, origem, lista = planejamento.total_do_mes(usuario, ano, mes, plano_do_mes)
     destinos = entradas.destinos_do_total(usuario, ano, mes, origem, lista, todas)
-    _, _, transferidos = planejamento.dividido_aos_potes(lista)
+    _, _, transferidos, *_ = planejamento.dividido_aos_potes(lista)
     recebidos = planejamento.recebido_nas_contas(lista, destinos, transferidos)
     return {chave: max(ZERO, previsto - recebidos.get(chave, ZERO)) for chave, previsto in previstos.items()}
 

@@ -404,13 +404,22 @@ def categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano):
         ajuste = ajustes.get(categoria.pk)
         calculado = max(media['average'], soma_dos_certos) + soma_dos_planejados
         if rotas is not None:
-            # Aplicado: a Rota é o previsto (AD-058)
-            previsto = rotas.get(categoria.pk, ZERO)
+            # Aplicado: a Rota existente (ou o ajuste explícito a zero) é o previsto (AD-058).
+            # Categoria nova ou movida depois da aplicação mantém o previsto calculado até aplicar.
+            sem_rota = categoria.pk not in rotas and ajuste is None
+            if categoria.pk in rotas:
+                previsto = rotas[categoria.pk]
+            elif ajuste is not None:
+                previsto = ajuste
+            else:
+                previsto = calculado
         elif ajuste is not None:
+            sem_rota = False
             previsto = ajuste
         else:
+            sem_rota = False
             previsto = calculado
-        if ajuste is not None or (rotas is not None and previsto != calculado):
+        if ajuste is not None or (rotas is not None and categoria.pk in rotas and previsto != calculado):
             origem = AJUSTE
         elif soma_dos_certos > media['average']:
             origem = CERTOS
@@ -424,7 +433,7 @@ def categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano):
             # O mês que ficou fora da média, com o maior gasto dele (AD-066)
             'atipico': padroes.maior_gasto(usuario, categoria.pk, *media['atypical']) if media['atypical'] else None,
             'certos': lista, 'soma_dos_certos': soma_dos_certos, 'planejados': do_mes,
-            'ajuste': ajuste, 'previsto': previsto, 'origem': origem,
+            'ajuste': ajuste, 'previsto': previsto, 'origem': origem, 'sem_rota': sem_rota,
             # O limite da Rota do mês anterior, quando muda o previsto (PMES-38)
             'mes_anterior': (
                 {'year': ano_ant, 'month': mes_ant, 'amount': dinheiro(anterior)}
@@ -481,6 +490,7 @@ def _categoria_em_json(linha):
         ],
         'adjusted': dinheiro(linha['ajuste']) if linha['ajuste'] is not None else None,
         'forecast': dinheiro(linha['previsto']),
+        'without_budget': linha['sem_rota'],
         **_realizado_em_json(linha['realizado'], linha['previsto']),
     }
 
@@ -509,7 +519,9 @@ def montar(usuario, ano, mes):
     destinos = entradas.destinos_do_total(usuario, ano, mes, origem, do_total, partes)
     a_dividir = total_a_dividir(total, origem, do_total, destinos)
     valores = valores_dos_potes(partes, a_dividir, do_total, destinos)
-    transferidos, ja_gastos, transferidos_nas_contas = dividido_aos_potes(do_total)
+    transferidos, ja_gastos, transferidos_nas_contas, tem_divisoes_ativas, transferido_sem_pote = dividido_aos_potes(
+        do_total,
+    )
     linhas = categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa(usuario, gestao, partes))
     # A conta de cada categoria e o que cabe e já chegou em cada conta do pote (AD-068)
     escolhidas = contas_escolhidas(gestao)
@@ -601,6 +613,8 @@ def montar(usuario, ano, mes):
         # Sem escolha gravada: fora de todos os potes até o usuário escolher (PMES-15 a PMES-17, PMES-23)
         'to_distribute': [a_distribuir_em_json(linha) for linha in a_distribuir],
         'apply_preview': previa_da_aplicacao(usuario, ano, mes, linhas),
+        'has_active_divisions': tem_divisoes_ativas,
+        'unlinked_transferred': dinheiro(transferido_sem_pote),
         'committed': comprometido,
     }
 
@@ -752,36 +766,48 @@ def valores_dos_potes(partes, a_dividir, lista, destinos):
 def dividido_aos_potes(lista):
     """
     `({id do pote: transferido}, {id do pote: já gasto}, {(id do pote, id
-    da conta como texto): transferido})` das divisões ativas das entradas: o
-    transferido soma os itens que geraram transação, pelo valor menos as
-    saídas descontadas neles, por pote e por conta (um pote pode ter um item
-    por conta, AD-068); o já gasto soma as saídas descontadas de cada pote,
-    com ou sem transferência (AD-065, AD-066).
+    da conta como texto): transferido}, tem_divisoes_ativas, transferido_sem_pote)`
+    das divisões ativas das entradas: o transferido soma os itens que geraram
+    transação, pelo valor menos as saídas descontadas neles, por pote e por
+    conta (um pote pode ter um item por conta, AD-068); o já gasto soma as
+    saídas descontadas de cada pote, com ou sem transferência (AD-065, AD-066);
+    `transferido_sem_pote` soma as transferências ativas cuja parte foi
+    apagada (ex.: troca de modelo).
     """
+    from .models import DivisaoDoSalario
+
+    refs = [t.pk for t in lista]
+    if not refs:
+        return {}, {}, {}, False, ZERO
+    tem_ativas = DivisaoDoSalario.objects.filter(recebimento_ref__in=refs, desfeita_em__isnull=True).exists()
     itens = list(
         ItemDaDivisao.objects.filter(
-            divisao__recebimento_ref__in=[t.pk for t in lista], divisao__desfeita_em__isnull=True,
-            parte__isnull=False,
+            divisao__recebimento_ref__in=refs, divisao__desfeita_em__isnull=True,
         ).values_list('pk', 'parte_id', 'valor', 'transfer_id', 'transacao_saida_id', 'conta_id')
     )
     if not itens:
-        return {}, {}, {}
+        return {}, {}, {}, tem_ativas, ZERO
     gastos = dict(
         PartilhaDaSaida.objects.filter(item_id__in=[item[0] for item in itens])
         .values('item_id').order_by().annotate(soma=Sum('valor')).values_list('item_id', 'soma')
     )
     transferidos, ja_gastos, nas_contas = {}, {}, {}
+    sem_pote = ZERO
     for pk, parte, valor, transfer_id, saida_id, conta_id in itens:
         gasto = gastos.get(pk, ZERO)
-        ja_gastos[parte] = ja_gastos.get(parte, ZERO) + gasto
+        if parte is not None:
+            ja_gastos[parte] = ja_gastos.get(parte, ZERO) + gasto
         # A transferência apagada fora da Partilha não conta (AD-067)
         if transfer_id is not None and saida_id is not None:
             transferido = max(ZERO, valor - gasto)
-            transferidos[parte] = transferidos.get(parte, ZERO) + transferido
-            if conta_id is not None:
-                chave = (parte, str(conta_id))
-                nas_contas[chave] = nas_contas.get(chave, ZERO) + transferido
-    return transferidos, ja_gastos, nas_contas
+            if parte is None:
+                sem_pote += transferido
+            else:
+                transferidos[parte] = transferidos.get(parte, ZERO) + transferido
+                if conta_id is not None:
+                    chave = (parte, str(conta_id))
+                    nas_contas[chave] = nas_contas.get(chave, ZERO) + transferido
+    return transferidos, ja_gastos, nas_contas, tem_ativas, sem_pote
 
 
 def primeira_vez(gestao):
@@ -874,9 +900,15 @@ def _gravar_rota(usuario, categoria, ano, mes, limite):
         Budget.objects.filter(user=usuario, category=categoria, month=mes, year=ano).delete()
 
 
-def _somar_na_rota(usuario, categoria, ano, mes, diferenca):
+def _somar_na_rota(usuario, categoria, ano, mes, diferenca, plano_do_mes=None):
     rota = Budget.objects.select_for_update().filter(user=usuario, category=categoria, month=mes, year=ano).first()
-    _gravar_rota(usuario, categoria, ano, mes, (rota.amount_limit if rota is not None else ZERO) + diferenca)
+    novo = (rota.amount_limit if rota is not None else ZERO) + diferenca
+    _gravar_rota(usuario, categoria, ano, mes, novo)
+    if plano_do_mes is not None:
+        if novo > 0:
+            PrevistoAjustado.objects.filter(plano=plano_do_mes, categoria=categoria).delete()
+        else:
+            PrevistoAjustado.objects.update_or_create(plano=plano_do_mes, categoria=categoria, defaults={'valor': ZERO})
 
 
 def _somar_no_ajuste(plano_do_mes, categoria, diferenca):
@@ -892,6 +924,10 @@ def ajustar(usuario, ano, mes, categoria, valor):
     plano_do_mes = _plano_do_mes_travado(usuario, ano, mes)
     if plano_do_mes.aplicado_em is not None:
         _gravar_rota(usuario, categoria, ano, mes, valor)
+        if valor > 0:
+            PrevistoAjustado.objects.filter(plano=plano_do_mes, categoria=categoria).delete()
+        else:
+            PrevistoAjustado.objects.update_or_create(plano=plano_do_mes, categoria=categoria, defaults={'valor': ZERO})
     else:
         PrevistoAjustado.objects.update_or_create(plano=plano_do_mes, categoria=categoria, defaults={'valor': valor})
     # Só ids (AD-019)
@@ -904,7 +940,7 @@ def incluir_planejado(usuario, ano, mes, categoria, descricao, valor):
     plano_do_mes = _plano_do_mes_travado(usuario, ano, mes)
     gasto = GastoPlanejado.objects.create(plano=plano_do_mes, descricao=descricao, categoria=categoria, valor=valor)
     if plano_do_mes.aplicado_em is not None:
-        _somar_na_rota(usuario, categoria, ano, mes, valor)
+        _somar_na_rota(usuario, categoria, ano, mes, valor, plano_do_mes=plano_do_mes)
     else:
         _somar_no_ajuste(plano_do_mes, categoria, valor)
     # Só ids (AD-019)
@@ -919,7 +955,7 @@ def excluir_planejado(usuario, gasto):
     categoria, valor = gasto.categoria, gasto.valor
     gasto.delete()
     if plano_do_mes.aplicado_em is not None:
-        _somar_na_rota(usuario, categoria, plano_do_mes.ano, plano_do_mes.mes, -valor)
+        _somar_na_rota(usuario, categoria, plano_do_mes.ano, plano_do_mes.mes, -valor, plano_do_mes=plano_do_mes)
     else:
         _somar_no_ajuste(plano_do_mes, categoria, -valor)
     # Só ids (AD-019)
