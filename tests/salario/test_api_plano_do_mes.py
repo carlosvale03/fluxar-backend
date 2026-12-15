@@ -74,6 +74,28 @@ class LeituraTests(ApiPlanoDoMesTestCase):
         mercado = next(c for c in essenciais['categories'] if c['category_name'] == 'Mercado')
         self.assertEqual(mercado['forecast'], '400.00')
 
+    def test_inclui_classe_de_saida_efetiva_e_nula_nas_categorias_do_mes(self):
+        sem_classe = categoria(self.a, 'Diversos')
+        media_de(self.a, sem_classe, '150.00')
+        distribuir(self.a.usuario)
+
+        corpo = self.plano(year=2026, month=11)
+
+        todas = (
+            [c for p in corpo['parts'] for c in p['categories']]
+            + list(corpo['to_distribute'])
+            + list(corpo['unassigned']['categories'])
+            + list(corpo['unassigned']['without_forecast'])
+        )
+        mercado = next(c for c in todas if c['category_name'] == 'Mercado')
+        diversos = next(c for c in todas if c['category_name'] == 'Diversos')
+        essencial = ClasseDeDespesa.objects.get(user=self.a.usuario, nome='Essencial')
+        self.assertEqual(
+            mercado['expense_class'],
+            {'id': str(essencial.pk), 'name': 'Essencial', 'color': essencial.cor},
+        )
+        self.assertIsNone(diversos['expense_class'])
+
     def test_sem_parametros_vale_o_mes_atual(self):
         corpo = self.plano()
 

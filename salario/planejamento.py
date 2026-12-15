@@ -411,6 +411,7 @@ def categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano, categorias
         ajustes = dict(plano_do_mes.ajustes.values_list('categoria_id', 'valor'))
         for gasto in plano_do_mes.planejados.all():
             planejados.setdefault(gasto.categoria_id, []).append(gasto)
+    classes_por_categoria = mapa_de_classes(usuario)
     linhas = []
     for categoria in categorias:
         media = medias[categoria.pk]
@@ -446,7 +447,8 @@ def categorias_do_mes(usuario, plano_do_mes, ano, mes, mapa_do_plano, categorias
             origem = SEM_MEDIA
         anterior = do_mes_anterior.get(categoria.pk)
         linhas.append({
-            'categoria': categoria, 'parte': mapa_do_plano.get(categoria.pk), 'media': media,
+            'categoria': categoria, 'classe': classes_por_categoria.get(categoria.pk),
+            'parte': mapa_do_plano.get(categoria.pk), 'media': media,
             # O mês que ficou fora da média, com o maior gasto dele (AD-066)
             'atipico': maiores.get((categoria.pk, *media['atypical'])) if media['atypical'] else None,
             'certos': lista, 'soma_dos_certos': soma_dos_certos, 'planejados': do_mes,
@@ -486,11 +488,17 @@ def _realizado_em_json(gasto, previsto):
 
 
 def _categoria_em_json(linha):
+    classe = linha.get('classe')
     return {
         'category': str(linha['categoria'].pk),
         'category_name': linha['categoria'].name,
         'category_icon': linha['categoria'].icon,
         'category_color': linha['categoria'].color,
+        'expense_class': (
+            {'id': str(classe.pk), 'name': classe.nome, 'color': classe.cor}
+            if classe is not None
+            else None
+        ),
         'part': str(linha['parte']) if linha['parte'] not in (None, FORA) else None,
         # A conta efetiva da categoria no pote: a escolhida ou a primeira (AD-068)
         'account': linha.get('conta'),
