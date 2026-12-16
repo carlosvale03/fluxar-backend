@@ -117,7 +117,10 @@ class RotaDaRotinaDiariaTests(APITestCase):
         self.assertEqual(resposta.status_code, 200)
         self.assertEqual(
             resposta.json(),
-            {'excluidas': 1, 'falhas': 0, 'winback_enviados': 0, 'winback_falhas': 0},
+            {
+                'excluidas': 1, 'falhas': 0, 'winback_enviados': 0, 'winback_falhas': 0,
+                'recorrentes_geradas': 0, 'recorrentes_falhas': 0,
+            },
         )
         self.assertFalse(User.objects.filter(pk=self.vencida.pk).exists())
         self.assertEqual(
@@ -134,7 +137,10 @@ class RotaDaRotinaDiariaTests(APITestCase):
         self.assertEqual(resposta.status_code, 200)
         self.assertEqual(
             resposta.json(),
-            {'excluidas': 0, 'falhas': 1, 'winback_enviados': 0, 'winback_falhas': 0},
+            {
+                'excluidas': 0, 'falhas': 1, 'winback_enviados': 0, 'winback_falhas': 0,
+                'recorrentes_geradas': 0, 'recorrentes_falhas': 0,
+            },
         )
         self.assertTrue(User.objects.filter(pk=self.vencida.pk).exists())
 
