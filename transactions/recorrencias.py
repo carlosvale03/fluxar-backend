@@ -176,7 +176,7 @@ def gerar_proxima_ocorrencia_agora(serie):
     """
     with transaction.atomic():
         travada = (
-            RecurringTransaction.objects.select_for_update()
+            RecurringTransaction.objects.select_for_update(of=('self',))
             .select_related('account', 'credit_card', 'category')
             .prefetch_related('tags')
             .get(pk=serie.pk)
@@ -209,7 +209,7 @@ def _materializar_serie(serie_id, data_hoje):
     """Processa uma única série sob trava de linha. Retorna quantas transações nasceram."""
     with transaction.atomic():
         serie = (
-            RecurringTransaction.objects.select_for_update(skip_locked=True)
+            RecurringTransaction.objects.select_for_update(of=('self',), skip_locked=True)
             .select_related('account', 'credit_card', 'category')
             .prefetch_related('tags')
             .filter(pk=serie_id)

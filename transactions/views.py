@@ -590,7 +590,10 @@ class RecurringTransactionViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, 
     parametros_permitidos = PAGINACAO | frozenset({'type', 'status', 'frequency', 'search'})
 
     def get_queryset(self):
-        pendentes_qs = Transaction.objects.filter(status='PENDING').order_by('date', 'created_at')
+        usuario = self.request.user
+        pendentes_qs = Transaction.objects.filter(
+            user=usuario, status='PENDING',
+        ).order_by('date', 'created_at')
         qs = (
             super()
             .get_queryset()
@@ -600,10 +603,14 @@ class RecurringTransactionViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, 
                 Prefetch('generated_transactions', queryset=pendentes_qs, to_attr='_prefetched_pendentes'),
             )
             .annotate(
-                generated_count_ann=Count('generated_transactions', distinct=True),
+                generated_count_ann=Count(
+                    'generated_transactions',
+                    filter=Q(generated_transactions__user=usuario),
+                    distinct=True,
+                ),
                 pending_count_ann=Count(
                     'generated_transactions',
-                    filter=Q(generated_transactions__status='PENDING'),
+                    filter=Q(generated_transactions__user=usuario, generated_transactions__status='PENDING'),
                     distinct=True,
                 ),
             )
