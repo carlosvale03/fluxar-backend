@@ -1,5 +1,6 @@
 import json
 from django.db import transaction
+from django.db.models import Count
 from django.http import HttpResponse
 from rest_framework import views, status, permissions, parsers
 from rest_framework.exceptions import ValidationError
@@ -9,6 +10,7 @@ from transactions.classes import mapa_de_classes
 from transactions.filtros import filtrar_transacoes
 from transactions.models import Transaction
 from .importacao import completa
+from .importacao.desfazer import desfazer_importacao
 from .importacao.gravacao import Gravacao
 from .importacao.interpretacao import Interpretador, interpretar_ofx
 from .importacao.leitura import contas_da_planilha, ler_ofx, ler_planilha
@@ -16,7 +18,8 @@ from .models import RegistroDeImportacao
 from .serializers import ler_plano
 from .services import ExportService
 from core.fields import get_owned_or_400, CONTA_NAO_ENCONTRADA
-from core.filtros import ParametrosConhecidosMixin
+from core.filtros import PAGINACAO, ParametrosConhecidosMixin
+from core.pagination import PaginacaoPadrao
 from core.throttles import ExportacaoThrottle, ImportacaoAnaliseThrottle, ImportacaoGravacaoThrottle
 from core.travas import RecursoLiberado, acesso, conferir_limite, exigir_adequacao
 
@@ -233,3 +236,52 @@ class ExportTransactionsXLSView(ParametrosConhecidosMixin, views.APIView):
         response = HttpResponse(buffer, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
         response['Content-Disposition'] = f'attachment; filename="relatorio_fluxar.xlsx"'
         return response
+
+
+class ImportBatchesListView(ParametrosConhecidosMixin, views.APIView):
+    """`GET /api/import/batches/`: histórico paginado dos lotes importados pelo usuário."""
+    permission_classes = [permissions.IsAuthenticated]
+    parametros_permitidos = PAGINACAO
+
+    def get(self, request):
+        qs = (
+            RegistroDeImportacao.objects
+            .filter(user=request.user, batch_id__isnull=False)
+            .order_by('-criado_em')
+        )
+        paginador = PaginacaoPadrao()
+        pagina = paginador.paginate_queryset(qs, request, view=self)
+        batch_ids = [reg.batch_id for reg in pagina]
+        contagens = dict(
+            Transaction.objects.filter(user=request.user, import_batch__in=batch_ids)
+            .values('import_batch')
+            .annotate(total=Count('pk'))
+            .values_list('import_batch', 'total')
+        ) if batch_ids else {}
+
+        itens = []
+        for reg in pagina:
+            ativas = contagens.get(reg.batch_id, 0)
+            contas_ids = reg.contas_criadas or []
+            itens.append({
+                'batch_id': str(reg.batch_id),
+                'tipo': reg.tipo,
+                'nome_arquivo': reg.nome_arquivo,
+                'total_importado': reg.total_importado,
+                'transacoes_atuais': ativas,
+                'contas_criadas_count': len(contas_ids),
+                'criado_em': reg.criado_em.isoformat(),
+                'desfeita_em': reg.desfeita_em.isoformat() if reg.desfeita_em else None,
+                'pode_desfazer': reg.desfeita_em is None and (ativas > 0 or bool(contas_ids)),
+            })
+        return paginador.get_paginated_response(itens)
+
+
+class ImportBatchUndoView(views.APIView):
+    """`POST /api/import/batches/<batch_id>/undo/`: desfaz um lote importado."""
+    permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = (ImportacaoGravacaoThrottle,)
+
+    def post(self, request, batch_id):
+        resultado = desfazer_importacao(request.user, batch_id)
+        return Response(resultado, status=status.HTTP_200_OK)
