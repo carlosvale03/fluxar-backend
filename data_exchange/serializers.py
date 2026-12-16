@@ -103,9 +103,19 @@ class LinhaDoPlanoSerializer(serializers.Serializer):
 
 class PlanoSerializer(serializers.Serializer):
     modelo = serializers.CharField(required=False, allow_null=True, allow_blank=True)
-    abas = serializers.ListField(child=AbaDoPlanoSerializer(), required=False)
+    abas = serializers.ListField(child=AbaDoPlanoSerializer(), max_length=50, required=False)
     contas = serializers.DictField(child=ContaDoPlanoSerializer(), required=False)
     linhas = serializers.DictField(child=LinhaDoPlanoSerializer(), required=False)
+
+    def validate_contas(self, contas):
+        if len(contas) > 200:
+            raise serializers.ValidationError('O plano passa do limite de 200 contas.')
+        return contas
+
+    def validate_linhas(self, linhas):
+        if len(linhas) > 10_000:
+            raise serializers.ValidationError('O plano passa do limite de 10.000 linhas.')
+        return linhas
 
 
 def ler_plano(request):

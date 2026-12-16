@@ -117,3 +117,29 @@ class EsqueciSenhaEmailThrottle(PedidoEmailThrottle):
 
 class ReenvioEmailThrottle(PedidoEmailThrottle):
     scope = 'reenvio_email'
+
+
+class UsuarioThrottle(SimpleRateThrottle):
+    """Limita requisições pesadas por usuário autenticado (ou por IP se anônimo)."""
+
+    def get_cache_key(self, request, view):
+        if request.user and request.user.is_authenticated:
+            ident = str(request.user.pk)
+        else:
+            ident = self.get_ident(request)
+        return self.cache_format % {'scope': self.scope, 'ident': ident}
+
+
+class ImportacaoAnaliseThrottle(UsuarioThrottle):
+    scope = 'importacao_analise'
+    rate = '60/min'
+
+
+class ImportacaoGravacaoThrottle(UsuarioThrottle):
+    scope = 'importacao_gravacao'
+    rate = '20/min'
+
+
+class ExportacaoThrottle(UsuarioThrottle):
+    scope = 'exportacao'
+    rate = '30/min'

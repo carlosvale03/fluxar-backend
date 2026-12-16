@@ -283,7 +283,7 @@ class TransactionService:
 
     @staticmethod
     @transaction.atomic
-    def bulk_create(user, items):
+    def bulk_create(user, items, import_batch=None):
         """
         Cria até 100 lançamentos (EXPENSE, INCOME e CREDIT_CARD_EXPENSE) em uma
         única transação atômica, validando contas, cartões e categorias em bloco
@@ -440,6 +440,7 @@ class TransactionService:
                         installment_number=num_parcela,
                         installment_total=parcelas if parcelado else None,
                         parent_transaction=raiz,
+                        import_batch=import_batch,
                         report_date=data_no_relatorio('CREDIT_CARD', fatura.due_date, dado['data'], num_parcela),
                     )
                     if i == 0:
@@ -462,6 +463,7 @@ class TransactionService:
                     date=dado['data'],
                     description=dado['descricao'],
                     category=dado['categoria'],
+                    import_batch=import_batch,
                     report_date=data_no_relatorio(dado['tipo'], dado['data'], None, None),
                 )
                 principais.append(tx)

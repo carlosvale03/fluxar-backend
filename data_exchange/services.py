@@ -11,6 +11,16 @@ TIPOS_COM_CLASSE = ('EXPENSE', 'CREDIT_CARD')
 SEM_CLASSE = 'Sem classe'
 
 
+PREFIXOS_FORMULA = ('=', '+', '-', '@', '\t', '\r')
+
+
+def _sanitizar_celula(valor):
+    """Neutraliza Formula Injection em planilhas prefixando apóstrofo em células textuais."""
+    if isinstance(valor, str) and valor.startswith(PREFIXOS_FORMULA):
+        return f"'{valor}"
+    return valor
+
+
 def _do_dono(tx, relacionado):
     """
     O objeto relacionado (conta, categoria ou tag) se for do dono da
@@ -35,7 +45,7 @@ class ExportService:
         # Cabeçalho
         y = height - 50
         p.setFont("Helvetica-Bold", 16)
-        p.drawString(50, y, f"Fluxar Report - {user.name or user.email}")
+        p.drawString(50, y, f"Azimute - Relatório - {user.name or user.email}")
         y -= 25
         p.setFont("Helvetica", 10)
         p.drawString(50, y, f"Gerado em: {datetime.now().strftime('%d/%m/%Y %H:%M')}")
@@ -127,15 +137,15 @@ class ExportService:
 
             data.append({
                 'Data': tx.date.strftime('%d/%m/%Y'),
-                'Descrição': tx.description,
+                'Descrição': _sanitizar_celula(tx.description),
                 'Valor': formatted_amount,
-                'Conta': conta.name if conta else '',
+                'Conta': _sanitizar_celula(conta.name if conta else ''),
                 'Situação': 'Liquidado' if tx.status == 'COMPLETED' else 'Pendente',
-                'Categoria': category_name,
-                'Subcategoria': subcategory_name,
-                'Tags': ', '.join([t.name for t in tx.tags.all() if _do_dono(tx, t)]),
+                'Categoria': _sanitizar_celula(category_name),
+                'Subcategoria': _sanitizar_celula(subcategory_name),
+                'Tags': _sanitizar_celula(', '.join([t.name for t in tx.tags.all() if _do_dono(tx, t)])),
                 'Tipo': tx.get_type_display(),
-                'Classe': ExportService._classe(tx, mapa),
+                'Classe': _sanitizar_celula(ExportService._classe(tx, mapa)),
             })
         return data
 
@@ -188,32 +198,34 @@ class ExportService:
             .select_related('account', 'category__parent').prefetch_related('tags').order_by('date')
         )
         contas = [{
-            'Nome': conta.name,
+            'Nome': _sanitizar_celula(conta.name),
             'Tipo': conta.get_type_display(),
             'Saldo inicial': dinheiro(conta.initial_balance),
             'Saldo': dinheiro(conta.balance),
-            'Instituição': conta.institution or '',
+            'Instituição': _sanitizar_celula(conta.institution or ''),
             'Ativa': sim_ou_nao(conta.is_active),
         } for conta in Account.objects.filter(user=user).order_by('name')]
         cartoes = [{
-            'Nome': cartao.name,
+            'Nome': _sanitizar_celula(cartao.name),
             'Limite': dinheiro(cartao.limit),
             'Dia de fechamento': cartao.closing_day,
             'Dia de vencimento': cartao.due_day,
-            'Conta de pagamento': cartao.account.name if cartao.account and cartao.account.user_id == user.pk else '',
+            'Conta de pagamento': _sanitizar_celula(
+                cartao.account.name if cartao.account and cartao.account.user_id == user.pk else ''
+            ),
             'Ativo': sim_ou_nao(cartao.is_active),
         } for cartao in CreditCard.objects.filter(user=user).select_related('account').order_by('name')]
         metas = [{
-            'Nome': meta.name,
+            'Nome': _sanitizar_celula(meta.name),
             'Valor alvo': dinheiro(meta.target_amount),
             'Valor atual': dinheiro(meta.current_amount),
             'Data alvo': data(meta.target_date),
-            'Conta': meta.account.name if meta.account and meta.account.user_id == user.pk else '',
-            'Descrição': meta.description or '',
+            'Conta': _sanitizar_celula(meta.account.name if meta.account and meta.account.user_id == user.pk else ''),
+            'Descrição': _sanitizar_celula(meta.description or ''),
             'Ativa': sim_ou_nao(meta.is_active),
         } for meta in Goal.objects.filter(user=user).select_related('account').order_by('name')]
         orcamentos = [{
-            'Categoria': orcamento.category.name if orcamento.category.user_id == user.pk else '',
+            'Categoria': _sanitizar_celula(orcamento.category.name if orcamento.category.user_id == user.pk else ''),
             'Mês': orcamento.month,
             'Ano': orcamento.year,
             'Limite': dinheiro(orcamento.amount_limit),

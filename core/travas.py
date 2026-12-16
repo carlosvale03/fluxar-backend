@@ -107,6 +107,7 @@ def _contar_importacoes_mes(usuario, **contexto):
         fim = datetime(dia.year, dia.month + 1, 1, tzinfo=BRASILIA)
     return RegistroDeImportacao.objects.filter(
         user=usuario,
+        tipo__in=('PLANILHA', 'COMPLETA'),
         criado_em__gte=inicio,
         criado_em__lt=fim,
     ).count()

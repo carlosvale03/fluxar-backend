@@ -1,3 +1,4 @@
+import uuid
 from decimal import Decimal
 
 from django.db import IntegrityError, transaction
@@ -338,13 +339,34 @@ class TransactionViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.
         """
         Cria até 100 lançamentos (EXPENSE, INCOME e CREDIT_CARD_EXPENSE) em uma
         única transação atômica com validação em bloco e recálculo agrupado.
+        Quando `source='PASTE'`, exige o recurso de importação de planilha e
+        registra o lote para histórico e desfazer.
         """
+        source = request.data.get('source') if isinstance(request.data, dict) else None
+        if source == 'PASTE':
+            exigir_recurso(request.user, 'importacao_planilha')
+
         serializer = BulkCreateTransactionsSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        resultado = TransactionService.bulk_create(
-            request.user,
-            serializer.validated_data['items'],
-        )
+
+        lote = uuid.uuid4() if source == 'PASTE' else None
+        with transaction.atomic():
+            resultado = TransactionService.bulk_create(
+                request.user,
+                serializer.validated_data['items'],
+                import_batch=lote,
+            )
+            if lote is not None:
+                from data_exchange.models import RegistroDeImportacao
+
+                RegistroDeImportacao.objects.create(
+                    user=request.user,
+                    tipo='TEXTO',
+                    batch_id=lote,
+                    nome_arquivo='Extrato colado',
+                    total_importado=resultado['transactions_count'],
+                )
+                resultado['batch_id'] = str(lote)
         return Response(resultado, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['post', 'delete'], url_path='link')
