@@ -611,7 +611,7 @@ class PlansEstenderTrialView(SemTransacaoPorRequisicao, APIView):
 
             registrar(
                 None,
-                Acoes.CHANGE_PLAN,
+                Acoes.EXTEND_TRIAL,
                 usuario=usuario,
                 antes='TRIAL_EXPIRED',
                 depois='TRIAL_EXTENDED_16D',
