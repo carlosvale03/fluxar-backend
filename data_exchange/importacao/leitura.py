@@ -8,12 +8,13 @@ do arquivo inteiro levanta `ValidationError` no campo `file` (HTTP 400).
 """
 import csv
 import io
+import zipfile
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-import pandas as pd
+import pandas as pd  # noqa: F401 - mantido para compatibilidade de patches em testes
 from ofxparse import OfxParser
 from openpyxl import load_workbook
 from rest_framework.exceptions import ValidationError
@@ -27,6 +28,10 @@ MAIS_DE_UMA_CONTA = 'O arquivo tem mais de uma conta. Exporte um arquivo por con
 COLUNAS_OBRIGATORIAS = 'Colunas obrigatórias não informadas para o tipo de importação.'
 
 LIMITE_DE_BYTES = 5 * 1024 * 1024
+LIMITE_DESCOMPRIMIDO_BYTES = 50 * 1024 * 1024
+LIMITE_ENTRADAS_ZIP = 200
+LIMITE_ABAS = 30
+LIMITE_COLUNAS = 100
 LIMITE_DE_LINHAS = 10_000
 
 # Colunas do mapeamento lidas em cada tipo de importação; as obrigatórias
@@ -142,56 +147,134 @@ def ler_planilha(arquivo, mapeamento, import_type):
     return resultado
 
 
+def _ler_bytes(arquivo):
+    if hasattr(arquivo, 'seek'):
+        try:
+            arquivo.seek(0)
+        except Exception:  # noqa: BLE001
+            pass
+    conteudo = arquivo.read()
+    if len(conteudo) > LIMITE_DE_BYTES:
+        recusar(ARQUIVO_GRANDE_DEMAIS)
+    return conteudo
+
+
+def _conter_xml_perigoso(conteudo):
+    amostra = conteudo.lower()
+    return b'<!doctype' in amostra or b'<!entity' in amostra
+
+
+def _validar_zip_xlsx(conteudo):
+    """Recusa XLSX que não seja ZIP válido, zip bomb, path traversal ou XML com DTD/ENTITY."""
+    if not conteudo.startswith((b'PK\x03\x04', b'PK\x05\x06')):
+        recusar(ARQUIVO_ILEGIVEL)
+    try:
+        with zipfile.ZipFile(io.BytesIO(conteudo)) as zf:
+            infos = zf.infolist()
+            if len(infos) > LIMITE_ENTRADAS_ZIP:
+                recusar(ARQUIVO_ILEGIVEL)
+            total_declarado = 0
+            for info in infos:
+                nome = info.filename
+                if nome.startswith(('/', '\\')) or '..' in Path(nome).parts:
+                    recusar(ARQUIVO_ILEGIVEL)
+                total_declarado += info.file_size
+                if total_declarado > LIMITE_DESCOMPRIMIDO_BYTES:
+                    recusar(ARQUIVO_ILEGIVEL)
+            lidos = 0
+            for info in infos:
+                if info.filename.lower().endswith(('.xml', '.rels')):
+                    with zf.open(info, 'r') as entrada:
+                        chunk = entrada.read(LIMITE_DESCOMPRIMIDO_BYTES - lidos + 1)
+                        lidos += len(chunk)
+                        if lidos > LIMITE_DESCOMPRIMIDO_BYTES or _conter_xml_perigoso(chunk):
+                            recusar(ARQUIVO_ILEGIVEL)
+    except ValidationError:
+        raise
+    except Exception:  # noqa: BLE001 - ZIP inválido ou corrompido
+        recusar(ARQUIVO_ILEGIVEL)
+
+
+def _decodificar_csv(conteudo):
+    if b'\x00' in conteudo:
+        recusar(ARQUIVO_ILEGIVEL)
+    try:
+        return conteudo.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        try:
+            return conteudo.decode('cp1252')
+        except UnicodeDecodeError:
+            recusar(ARQUIVO_ILEGIVEL)
+
+
+def _detectar_separador(primeira_linha):
+    try:
+        return csv.Sniffer().sniff(primeira_linha, delimiters=';,').delimiter
+    except csv.Error:
+        return ','
+
+
 def ler_csv(arquivo):
     """
     O cabeçalho e depois `(número, valores)` de cada linha, tudo como texto
     para a interpretação aplicar AD-009. Codificação UTF-8 (com ou sem BOM)
     ou Windows-1252, separador `;` ou `,` pela primeira linha (IMPORT-08).
-    As linhas vazias continuam na leitura para não deslocar a numeração.
+    Leitura via `csv.reader` em streaming para baixo consumo de memória.
     """
-    conteudo = arquivo.read()
-    try:
-        texto = conteudo.decode('utf-8-sig')
-    except UnicodeDecodeError:
-        try:
-            texto = conteudo.decode('cp1252')
-        except UnicodeDecodeError:
-            recusar(ARQUIVO_ILEGIVEL)
-    primeira_linha = texto.split('\n', 1)[0]
-    try:
-        separador = csv.Sniffer().sniff(primeira_linha, delimiters=';,').delimiter
-    except csv.Error:
-        separador = ','
-    try:
-        df = pd.read_csv(
-            io.StringIO(texto), sep=separador, dtype=str,
-            keep_default_na=False, skip_blank_lines=False,
-        )
-    except Exception:  # noqa: BLE001 - qualquer falha do pandas é arquivo ilegível
+    texto = _decodificar_csv(_ler_bytes(arquivo))
+    if not texto.strip():
         recusar(ARQUIVO_ILEGIVEL)
-
-    yield list(df.columns)
-    for indice, valores in enumerate(df.itertuples(index=False, name=None)):
-        # Campo ausente vem como NaN do pandas
-        yield indice + 2, [None if isinstance(v, float) else v for v in valores]
+    primeira_linha = texto.split('\n', 1)[0]
+    separador = _detectar_separador(primeira_linha)
+    reader = csv.reader(io.StringIO(texto), delimiter=separador)
+    try:
+        cabecalho = next(reader, None)
+        if cabecalho is None or len(cabecalho) > LIMITE_COLUNAS:
+            recusar(ARQUIVO_ILEGIVEL)
+        yield cabecalho
+        n_cols = len(cabecalho)
+        for numero, valores in enumerate(reader, start=2):
+            if len(valores) > LIMITE_COLUNAS:
+                recusar(ARQUIVO_ILEGIVEL)
+            if valores and len(valores) < n_cols:
+                valores = valores + [''] * (n_cols - len(valores))
+            yield numero, valores
+    except csv.Error:
+        recusar(ARQUIVO_ILEGIVEL)
 
 
 def ler_xlsx(arquivo):
     """
-    O cabeçalho e depois `(número, valores)` de cada linha da primeira aba.
-    Células numéricas e de data mantêm o tipo (IMPORT-11, IMPORT-14).
+    O cabeçalho e depois `(número, valores)` de cada linha da primeira aba,
+    em streaming e validado contra zip bomb e XML perigoso.
     """
+    conteudo = _ler_bytes(arquivo)
+    _validar_zip_xlsx(conteudo)
     try:
-        planilha = load_workbook(io.BytesIO(arquivo.read()), read_only=True, data_only=True)
-        linhas = list(planilha.worksheets[0].iter_rows(values_only=True))
+        planilha = load_workbook(io.BytesIO(conteudo), read_only=True, data_only=True)
     except Exception:  # noqa: BLE001 - arquivo que o openpyxl não abre é ilegível
         recusar(ARQUIVO_ILEGIVEL)
-    if not linhas:
+    try:
+        if not planilha.worksheets or len(planilha.worksheets) > LIMITE_ABAS:
+            recusar(ARQUIVO_ILEGIVEL)
+        iterador = planilha.worksheets[0].iter_rows(values_only=True)
+        primeira = next(iterador, None)
+        if primeira is None:
+            recusar(ARQUIVO_ILEGIVEL)
+        if len(primeira) > LIMITE_COLUNAS and not all(vazio(v) for v in primeira[LIMITE_COLUNAS:]):
+            recusar(ARQUIVO_ILEGIVEL)
+        cabecalho = list(primeira[:LIMITE_COLUNAS])
+        yield [str(c) if c is not None else '' for c in cabecalho]
+        for numero, valores in enumerate(iterador, start=2):
+            if len(valores) > LIMITE_COLUNAS and not all(vazio(v) for v in valores[LIMITE_COLUNAS:]):
+                recusar(ARQUIVO_ILEGIVEL)
+            yield numero, list(valores[:LIMITE_COLUNAS])
+    except ValidationError:
+        raise
+    except Exception:  # noqa: BLE001 - planilha corrompida durante iteração
         recusar(ARQUIVO_ILEGIVEL)
-
-    yield [str(c) if c is not None else '' for c in linhas[0]]
-    for numero, valores in enumerate(linhas[1:], start=2):
-        yield numero, list(valores)
+    finally:
+        planilha.close()
 
 
 def ler_abas(arquivo):
@@ -203,10 +286,11 @@ def ler_abas(arquivo):
     recusa o arquivo (IMPCOMP-03). O limite de 5 MB vale antes da leitura.
     """
     extensao = conferir_arquivo(arquivo, {'.csv', '.xlsx'})
-    if extensao == '.csv':
-        brutas = [(Path(arquivo.name).name, linhas_do_csv(arquivo))]
-    else:
-        brutas = abas_do_xlsx(arquivo)
+    brutas = (
+        [(Path(arquivo.name).name, linhas_do_csv(arquivo))]
+        if extensao == '.csv'
+        else abas_do_xlsx(arquivo)
+    )
 
     abas = []
     lidas = 0
@@ -217,7 +301,9 @@ def ler_abas(arquivo):
             if all(vazio(v) for v in valores):
                 continue
             if cabecalho is None:
-                cabecalho = [str(c) if c is not None else '' for c in valores]
+                if len(valores) > LIMITE_COLUNAS and not all(vazio(v) for v in valores[LIMITE_COLUNAS:]):
+                    recusar(ARQUIVO_ILEGIVEL)
+                cabecalho = [str(c) if c is not None else '' for c in valores[:LIMITE_COLUNAS]]
                 continue
             if lidas == LIMITE_DE_LINHAS:
                 recusar(LINHAS_DEMAIS)
@@ -250,58 +336,65 @@ def candidata_a_resumo(valores):
 def linhas_do_csv(arquivo):
     """
     `(número, valores)` de todas as linhas do CSV, a partir da linha 1, com a
-    mesma codificação e o mesmo separador de `ler_csv` (IMPORT-08).
+    mesma codificação e o mesmo separador de `ler_csv` (IMPORT-08), em streaming.
     """
-    conteudo = arquivo.read()
-    try:
-        texto = conteudo.decode('utf-8-sig')
-    except UnicodeDecodeError:
-        try:
-            texto = conteudo.decode('cp1252')
-        except UnicodeDecodeError:
-            recusar(ARQUIVO_ILEGIVEL)
+    texto = _decodificar_csv(_ler_bytes(arquivo))
+    if not texto.strip():
+        return
     primeira_linha = next((linha for linha in texto.splitlines() if linha.strip()), '')
+    separador = _detectar_separador(primeira_linha)
+    reader = csv.reader(io.StringIO(texto), delimiter=separador)
     try:
-        separador = csv.Sniffer().sniff(primeira_linha, delimiters=';,').delimiter
+        for numero, valores in enumerate(reader, start=1):
+            if len(valores) > LIMITE_COLUNAS:
+                recusar(ARQUIVO_ILEGIVEL)
+            yield numero, valores
     except csv.Error:
-        separador = ','
-    try:
-        df = pd.read_csv(
-            io.StringIO(texto), sep=separador, dtype=str, header=None,
-            keep_default_na=False, skip_blank_lines=False,
-        )
-    except pd.errors.EmptyDataError:
-        return []
-    except Exception:  # noqa: BLE001 - qualquer falha do pandas é arquivo ilegível
         recusar(ARQUIVO_ILEGIVEL)
-    return [
-        # Campo ausente vem como NaN do pandas
-        (indice + 1, [None if isinstance(v, float) else v for v in valores])
-        for indice, valores in enumerate(df.itertuples(index=False, name=None))
-    ]
 
 
 def abas_do_xlsx(arquivo):
-    """`(nome, [(número, valores)])` de cada aba do XLSX, na ordem do arquivo."""
+    """`(nome, iterador)` de cada aba do XLSX em streaming, fechando ao final."""
+    conteudo = _ler_bytes(arquivo)
+    _validar_zip_xlsx(conteudo)
     try:
-        planilha = load_workbook(io.BytesIO(arquivo.read()), read_only=True, data_only=True)
-        return [
-            (aba.title, list(enumerate((list(v) for v in aba.iter_rows(values_only=True)), start=1)))
-            for aba in planilha.worksheets
-        ]
+        planilha = load_workbook(io.BytesIO(conteudo), read_only=True, data_only=True)
     except Exception:  # noqa: BLE001 - arquivo que o openpyxl não abre é ilegível
         recusar(ARQUIVO_ILEGIVEL)
+    try:
+        if len(planilha.worksheets) > LIMITE_ABAS:
+            recusar(ARQUIVO_ILEGIVEL)
+        for aba in planilha.worksheets:
+            def _iterar(folha=aba):
+                for numero, valores in enumerate(folha.iter_rows(values_only=True), start=1):
+                    if len(valores) > LIMITE_COLUNAS and not all(vazio(v) for v in valores[LIMITE_COLUNAS:]):
+                        recusar(ARQUIVO_ILEGIVEL)
+                    yield numero, list(valores[:LIMITE_COLUNAS])
+
+            yield aba.title, _iterar()
+    except ValidationError:
+        raise
+    except Exception:  # noqa: BLE001
+        recusar(ARQUIVO_ILEGIVEL)
+    finally:
+        planilha.close()
 
 
 def ler_ofx(arquivo):
     """
     Lê um OFX de uma única conta (IMPORT-07) e devolve as transações com a
     posição de cada uma no extrato. Mais de 10.000 transações recusa o
-    arquivo (IMPORT-05).
+    arquivo (IMPORT-05). Bloqueia DTD/ENTITY no conteúdo XML.
     """
     conferir_arquivo(arquivo, {'.ofx'})
+    conteudo = _ler_bytes(arquivo)
+    if _conter_xml_perigoso(conteudo):
+        recusar(ARQUIVO_ILEGIVEL)
+    inicio = conteudo[:8192].lower()
+    if b'ofxheader' not in inicio and b'<ofx' not in inicio:
+        recusar(ARQUIVO_ILEGIVEL)
     try:
-        ofx = OfxParser.parse(io.BytesIO(arquivo.read()))
+        ofx = OfxParser.parse(io.BytesIO(conteudo))
     except Exception:  # noqa: BLE001 - OFX que o ofxparse não lê é ilegível
         recusar(ARQUIVO_ILEGIVEL)
     if len(ofx.accounts) > 1:

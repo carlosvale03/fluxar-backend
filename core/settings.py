@@ -341,3 +341,7 @@ EMAILJS_PUBLIC_KEY = os.getenv('EMAILJS_PUBLIC_KEY')
 EMAILJS_PRIVATE_KEY = os.getenv('EMAILJS_PRIVATE_KEY')
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# Proteção contra payloads e uploads excessivos em memória
+DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
+FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
