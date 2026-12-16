@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 from django.db import IntegrityError, transaction
-from django.db.models import Case, Count, DecimalField, F, Prefetch, Q, Sum, When
+from django.db.models import Case, Count, DecimalField, F, Max, Prefetch, Q, Sum, When
 from django.db.models.functions import Coalesce
 from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
@@ -31,7 +31,9 @@ from core.travas import LimiteDoPlano, RecursoLiberado, acesso, conferir_limite,
 from rest_framework.exceptions import ValidationError
 from accounts.models import Account
 from accounts.saldo import recalcular
-from core.fields import get_owned_or_400, CATEGORIA_NAO_ENCONTRADA, CONTA_NAO_ENCONTRADA
+from core.fields import (
+    get_owned_or_400, CATEGORIA_NAO_ENCONTRADA, CONTA_NAO_ENCONTRADA, TRANSACAO_NAO_ENCONTRADA,
+)
 from core.valores import dinheiro, ler_valor
 
 class CategoryViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.ModelViewSet):
@@ -378,19 +380,69 @@ class TransactionViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.
             # Excluir a série inteira depende do plano; as pernas de uma
             # transferência seguem liberadas (PERM-15)
             exigir_recurso(request.user, 'transacoes_recorrentes')
-            # Só as pendentes saem; as efetivadas ficam no histórico e a série
-            # é encerrada (SALDO-22)
             serie = get_owned_or_400(
                 RecurringTransaction.objects.all(), request.user, recurring_id,
                 'recurring_source', SERIE_NAO_ENCONTRADA,
             )
-            deleted_count, _ = Transaction.objects.filter(
-                user=request.user, recurring_source=serie, status='PENDING',
-            ).delete()
-            serie.is_active = False
-            serie.next_due_date = None
-            serie.save(update_fields=['is_active', 'next_due_date', 'updated_at'])
-            return Response({'status': f'{deleted_count} transações removidas.'})
+            scope = (request.query_params.get('scope') or 'PENDING_ONLY').upper()
+            if scope not in ('PENDING_ONLY', 'CURRENT_AND_FUTURE', 'ALL'):
+                raise ValidationError({
+                    'scope': ['Escopo inválido. Use PENDING_ONLY, CURRENT_AND_FUTURE ou ALL.'],
+                })
+
+            with transaction.atomic():
+                if scope == 'PENDING_ONLY':
+                    # Só as pendentes saem; as efetivadas ficam no histórico e a série
+                    # é encerrada (SALDO-22)
+                    deleted_count, _ = Transaction.objects.filter(
+                        user=request.user, recurring_source=serie, status='PENDING',
+                    ).delete()
+                    serie.is_active = False
+                    serie.next_due_date = None
+                    serie.save(update_fields=['is_active', 'next_due_date', 'updated_at'])
+                elif scope == 'CURRENT_AND_FUTURE':
+                    tx_id = request.query_params.get('transaction_id')
+                    tx = get_owned_or_400(
+                        Transaction.objects.filter(recurring_source=serie),
+                        request.user,
+                        tx_id,
+                        'transaction_id',
+                        TRANSACAO_NAO_ENCONTRADA,
+                    )
+                    alvo_qs = Transaction.objects.filter(
+                        user=request.user, recurring_source=serie,
+                    ).filter(Q(pk=tx.pk) | Q(date__gt=tx.date))
+                    alvos = list(alvo_qs)
+                    if _envolve_conta_excluida(alvos):
+                        return Response(DE_CONTA_EXCLUIDA, status=status.HTTP_400_BAD_REQUEST)
+                    if em_fatura_paga(alvos):
+                        return Response({'detail': COMPRA_EM_FATURA_PAGA}, status=status.HTTP_400_BAD_REQUEST)
+                    deleted_count, _ = alvo_qs.delete()
+                    ultima_restante = Transaction.objects.filter(
+                        user=request.user, recurring_source=serie,
+                    ).aggregate(Max('date'))['date__max']
+                    if ultima_restante is None:
+                        serie.delete()
+                    else:
+                        serie.is_active = False
+                        serie.next_due_date = None
+                        serie.last_processed = ultima_restante
+                        serie.save(update_fields=['is_active', 'next_due_date', 'last_processed', 'updated_at'])
+                else:
+                    # scope == 'ALL': apaga todas as transações (efetivadas + pendentes) e a regra
+                    alvo_qs = Transaction.objects.filter(user=request.user, recurring_source=serie)
+                    alvos = list(alvo_qs)
+                    if _envolve_conta_excluida(alvos):
+                        return Response(DE_CONTA_EXCLUIDA, status=status.HTTP_400_BAD_REQUEST)
+                    if em_fatura_paga(alvos):
+                        return Response({'detail': COMPRA_EM_FATURA_PAGA}, status=status.HTTP_400_BAD_REQUEST)
+                    deleted_count, _ = alvo_qs.delete()
+                    serie.delete()
+
+            return Response({
+                'status': f'{deleted_count} transações removidas.',
+                'deleted_count': deleted_count,
+            })
             
         if transfer_id:
             pernas = Transaction.objects.filter(

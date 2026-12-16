@@ -383,3 +383,75 @@ class RecorrenciasFluxoPorSerieTests(SaldoTestCase):
             self.cliente.post(f'{URL_RECURRING}{serie_b.pk}/cancel-pending/', format='json').status_code,
             404,
         )
+
+    def test_bulk_delete_escopo_current_and_future_e_all(self):
+        saldo_inicial = self.saldo(self.a.conta)
+        serie = RecurringTransaction.objects.create(
+            user=self.a.usuario, description='Aluguel', amount=Decimal('500.00'),
+            type='EXPENSE', account=self.a.conta, category=self.a.despesa,
+            frequency='MONTHLY', start_date=date(2026, 8, 10),
+            last_processed=date(2026, 10, 10), next_due_date=date(2026, 11, 10),
+        )
+        t_ago = self.lancar(
+            self.a.conta, 'EXPENSE', '500.00', status='COMPLETED',
+            date=date(2026, 8, 10), category=self.a.despesa, description='Aluguel', recurring_source=serie,
+        )
+        t_set = self.lancar(
+            self.a.conta, 'EXPENSE', '500.00', status='COMPLETED',
+            date=date(2026, 9, 10), category=self.a.despesa, description='Aluguel', recurring_source=serie,
+        )
+        t_out = self.lancar(
+            self.a.conta, 'EXPENSE', '500.00', status='PENDING',
+            date=date(2026, 10, 10), category=self.a.despesa, description='Aluguel', recurring_source=serie,
+        )
+        self.assertEqual(self.saldo(self.a.conta), saldo_inicial - Decimal('1000.00'))
+
+        # CURRENT_AND_FUTURE a partir de t_set: mantém t_ago, remove t_set e t_out, recalcula saldo
+        r_cf = self.cliente.delete(
+            f'{URL_TRANSACTIONS}bulk-delete/?recurring_source={serie.pk}&scope=CURRENT_AND_FUTURE&transaction_id={t_set.pk}'
+        )
+        self.assertEqual(r_cf.status_code, status.HTTP_200_OK, r_cf.data)
+        self.assertEqual(r_cf.data['deleted_count'], 2)
+        self.assertEqual(
+            list(Transaction.objects.filter(recurring_source=serie).values_list('pk', flat=True)),
+            [t_ago.pk],
+        )
+        self.assertEqual(self.saldo(self.a.conta), saldo_inicial - Decimal('500.00'))
+        serie.refresh_from_db()
+        self.assertFalse(serie.is_active)
+        self.assertIsNone(serie.next_due_date)
+        self.assertEqual(serie.last_processed, date(2026, 8, 10))
+
+        # Escopo ALL em outra série remove todas as efetivadas e a regra
+        serie2 = RecurringTransaction.objects.create(
+            user=self.a.usuario, description='Seguro', amount=Decimal('200.00'),
+            type='EXPENSE', account=self.a.conta, category=self.a.despesa,
+            frequency='MONTHLY', start_date=date(2026, 8, 5),
+        )
+        self.lancar(
+            self.a.conta, 'EXPENSE', '200.00', status='COMPLETED',
+            date=date(2026, 8, 5), category=self.a.despesa, description='Seguro', recurring_source=serie2,
+        )
+        self.lancar(
+            self.a.conta, 'EXPENSE', '200.00', status='PENDING',
+            date=date(2026, 9, 5), category=self.a.despesa, description='Seguro', recurring_source=serie2,
+        )
+        r_all = self.cliente.delete(
+            f'{URL_TRANSACTIONS}bulk-delete/?recurring_source={serie2.pk}&scope=ALL'
+        )
+        self.assertEqual(r_all.status_code, status.HTTP_200_OK, r_all.data)
+        self.assertEqual(r_all.data['deleted_count'], 2)
+        self.assertFalse(RecurringTransaction.objects.filter(pk=serie2.pk).exists())
+        self.assertEqual(self.saldo(self.a.conta), saldo_inicial - Decimal('500.00'))
+
+        # Escopo inválido / transaction_id inexistente ou conta excluída recebem 400
+        self.assertEqual(
+            self.cliente.delete(f'{URL_TRANSACTIONS}bulk-delete/?recurring_source={serie.pk}&scope=NOPE').status_code,
+            400,
+        )
+        self.assertEqual(
+            self.cliente.delete(
+                f'{URL_TRANSACTIONS}bulk-delete/?recurring_source={serie.pk}&scope=CURRENT_AND_FUTURE'
+            ).status_code,
+            400,
+        )
