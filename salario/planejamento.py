@@ -131,7 +131,8 @@ from core.texto import normalizar
 from core.valores import dinheiro
 from reports import regras
 from transactions.classes import mapa_de_classes
-from transactions.models import Transaction
+from transactions.models import RecurringTransaction, Transaction
+from transactions.recorrencias import datas_no_intervalo
 
 from . import entradas, padroes, plano, repetidos
 from .calculo import dividir
@@ -345,6 +346,8 @@ def certos(usuario, ano, mes):
     """
     `{id da categoria principal: [certo]}` do mês, cada certo com descrição,
     data, valor (`Decimal`) e origem, pela data (PLANO-20, PLANO-21).
+    Inclui também ocorrências projetadas de séries recorrentes ativas que ainda
+    não foram materializadas no mês.
     """
     inicio, fim = regras.limites_do_mes(ano, mes)
     transacoes = (
@@ -367,6 +370,40 @@ def certos(usuario, ano, mes):
             'origin': origem_do_certo(transacao),
             'status': transacao.status,
         })
+
+    recs_ativas = list(
+        RecurringTransaction.objects.filter(
+            user=usuario, is_active=True, type='EXPENSE', category__isnull=False,
+        ).select_related('category')
+    )
+    if recs_ativas:
+        existentes = set(
+            Transaction.objects.filter(
+                user=usuario,
+                recurring_source__in=recs_ativas,
+                date__gte=inicio,
+                date__lte=fim,
+                is_balance_adjustment=False,
+            ).values_list('recurring_source_id', 'date')
+        )
+        for rec in recs_ativas:
+            if rec.category.user_id != usuario.pk:
+                continue
+            cat_principal = rec.category.parent_id or rec.category_id
+            for data_oc in datas_no_intervalo(rec, inicio, fim):
+                if (rec.pk, data_oc) in existentes:
+                    continue
+                resultado.setdefault(cat_principal, []).append({
+                    'id': f'recurring-{rec.pk}-{data_oc.isoformat()}',
+                    'description': rec.description,
+                    'date': data_oc.isoformat(),
+                    'amount': rec.amount,
+                    'origin': RECORRENTE,
+                    'status': 'PROJECTED',
+                })
+
+    for lista in resultado.values():
+        lista.sort(key=lambda certo: certo['date'])
     return resultado
 
 
@@ -382,8 +419,15 @@ def certos_e_repetidos(usuario, ano, mes):
     resultado = {categoria: list(lista) for categoria, lista in certos(usuario, ano, mes).items()}
     for categoria, lista in repetidos.repetidos(usuario, ano, mes).items():
         juntos = resultado.setdefault(categoria, [])
-        juntos.extend(lista)
-        juntos.sort(key=lambda certo: certo['date'])
+        chaves_projetadas = {
+            repetidos.chave(c['description'])
+            for c in juntos
+            if c.get('origin') == RECORRENTE and c.get('status') == 'PROJECTED'
+        }
+        novas = [item for item in lista if item.get('key') not in chaves_projetadas]
+        if novas:
+            juntos.extend(novas)
+            juntos.sort(key=lambda certo: certo['date'])
     return resultado
 
 
