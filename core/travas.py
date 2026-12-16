@@ -18,8 +18,9 @@ lido do banco a cada requisição (PERM-04, PERM-09, PERM-23, PERM-26).
 """
 import math
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, time as dt_time, timedelta
+from decimal import Decimal
 from typing import Callable, Optional
 
 from django.db.models import Q
@@ -30,7 +31,8 @@ from rest_framework.permissions import BasePermission
 
 from accounts.models import Account, CreditCard
 from core.datas import BRASILIA, hoje
-from api.models import GlobalSetting, TravaDePlano
+from api.models import GlobalSetting, PrecoDePlano, TravaDePlano
+from data_exchange.models import RegistroDeImportacao
 from goals.models import Goal
 from transactions.models import Category, Tag, Transaction
 
@@ -38,6 +40,12 @@ PLANOS = ('COMMON', 'ESSENTIAL', 'PREMIUM', 'PREMIUM_PLUS')
 RECURSO = 'recurso'
 LIMITE = 'limite'
 TTL = 30
+PRECOS_PADRAO = {
+    'COMMON': (Decimal('0.00'), Decimal('0.00')),
+    'ESSENTIAL': (Decimal('9.90'), Decimal('7.90')),
+    'PREMIUM': (Decimal('14.90'), Decimal('11.90')),
+    'PREMIUM_PLUS': (Decimal('24.90'), Decimal('19.90')),
+}
 
 
 # Contagem do uso de cada limite --------------------------------------------
@@ -89,6 +97,21 @@ def _contar_transacoes_hoje(usuario, **contexto):
     )
 
 
+def _contar_importacoes_mes(usuario, **contexto):
+    """Importações de arquivo realizadas pelo usuário no mês corrente (fuso de Brasília)."""
+    dia = hoje()
+    inicio = datetime(dia.year, dia.month, 1, tzinfo=BRASILIA)
+    if dia.month == 12:
+        fim = datetime(dia.year + 1, 1, 1, tzinfo=BRASILIA)
+    else:
+        fim = datetime(dia.year, dia.month + 1, 1, tzinfo=BRASILIA)
+    return RegistroDeImportacao.objects.filter(
+        user=usuario,
+        criado_em__gte=inicio,
+        criado_em__lt=fim,
+    ).count()
+
+
 # Catálogo ------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -136,6 +159,10 @@ CATALOGO = {trava.chave: trava for trava in (
         'Tela Gestão do salário: plano de divisão, simulação, divisão, desfazer e o aviso ao lançar o salário.',
     ),
     _recurso(
+        'partilha_completa', 'Partilha completa',
+        'Modelos adicionais, plano personalizado e plano sob medida na Partilha.',
+    ),
+    _recurso(
         'vinculos', 'Vínculos entre transações',
         'Criar e trocar vínculos entre transações, filtro de vinculadas e relatório de gastos puxados.',
     ),
@@ -156,6 +183,7 @@ CATALOGO = {trava.chave: trava for trava in (
     _limite('limite_tags', 'Tags', 'Tags.', _contar_tags),
     _limite('limite_metas', 'Metas', 'Metas ativas.', _contar_metas),
     _limite('limite_transacoes_dia', 'Transações por dia', 'Lançamentos criados no mesmo dia.', _contar_transacoes_hoje),
+    _limite('limite_importacoes_mes', 'Importações por mês', 'Importações de arquivo (CSV/XLSX) realizadas no mês atual.', _contar_importacoes_mes),
     _limite('limite_parcelas', 'Parcelas no cartão', 'Máximo de parcelas por compra no cartão.', lambda *_a, **_kw: 0),
 )}
 
@@ -167,6 +195,7 @@ class Configuracao:
     testing_unlock: bool
     # (chave, plano) -> TravaDePlano.liberado ou TravaDePlano.limite
     valores: dict
+    precos: dict = field(default_factory=lambda: dict(PRECOS_PADRAO))
 
 
 _configuracao = None
@@ -186,7 +215,26 @@ def ler_configuracao():
         trava = CATALOGO.get(chave)
         if trava is not None:
             valores[(chave, plano)] = limite if trava.tipo == LIMITE else liberado
-    return Configuracao(testing_unlock=liberacao_ligada(liberacao), valores=valores)
+    precos = dict(PRECOS_PADRAO)
+    for plano, valor_mensal, valor_anual_mensal in PrecoDePlano.objects.values_list(
+        'plano', 'valor_mensal', 'valor_anual_mensal',
+    ):
+        if plano in precos:
+            precos[plano] = (Decimal(valor_mensal), Decimal(valor_anual_mensal))
+    return Configuracao(testing_unlock=liberacao_ligada(liberacao), valores=valores, precos=precos)
+
+
+def precos_na_api(config):
+    """Valores mensais e anuais dos planos formatados para a API."""
+    saida = {}
+    for plano in PLANOS:
+        mensal, anual = config.precos.get(plano, PRECOS_PADRAO[plano])
+        saida[plano] = {
+            'monthly_price': f'{mensal:.2f}',
+            'annual_monthly_price': f'{anual:.2f}',
+            'annual_total': f'{(anual * 12):.2f}',
+        }
+    return saida
 
 
 def configuracao():
