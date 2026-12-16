@@ -1,11 +1,19 @@
+from decimal import Decimal
+
 from django.db import IntegrityError, transaction
-from django.db.models import Case, Count, DecimalField, F, Q, Sum, When
+from django.db.models import Case, Count, DecimalField, F, Prefetch, Q, Sum, When
+from django.db.models.functions import Coalesce
 from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from .models import Transaction, Category, ClasseDeDespesa, Tag, RecurringTransaction
+from .recorrencias import (
+    calcular_proxima_data, gerar_proxima_ocorrencia_agora, materializar_recorrencias,
+    valor_mensal_equivalente,
+)
 from .serializers import (
     TransactionSerializer, CategorySerializer, TagSerializer, ClasseDeDespesaSerializer,
+    RecurringTransactionSerializer,
     CLASSE_PADRAO_FIXA, LIMITE_DE_CLASSES, LIMITE_DE_CLASSES_ATINGIDO, NOME_DE_CLASSE_REPETIDO,
     TransferSerializer, CreditCardExpenseSerializer, VinculoSerializer,
     BulkCreateTransactionsSerializer,
@@ -14,6 +22,7 @@ from .serializers import (
 from .filtros import filtrar_transacoes
 from .services import COMPRA_EM_FATURA_PAGA, TransactionService, em_fatura_paga, grupo_da_compra
 from .vinculos import desfazer_vinculos, desvincular, vincular
+from core.datas import hoje
 from core.filtros import PAGINACAO, ParametrosConhecidosMixin
 from core.mixins import UserQuerySetMixin
 from core.pagination import PaginacaoOpcional, PaginacaoPadrao
@@ -22,7 +31,7 @@ from rest_framework.exceptions import ValidationError
 from accounts.models import Account
 from accounts.saldo import recalcular
 from core.fields import get_owned_or_400, CATEGORIA_NAO_ENCONTRADA, CONTA_NAO_ENCONTRADA
-from core.valores import ler_valor
+from core.valores import dinheiro, ler_valor
 
 class CategoryViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.ModelViewSet):
     queryset = Category.objects.filter(is_active=True)
@@ -568,3 +577,172 @@ class TransactionViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.
                 user=request.user, pk__in=pks_para_excluir
             ).delete()
             return Response({'affected_count': deleted_count}, status=status.HTTP_200_OK)
+
+
+class RecurringTransactionViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.ModelViewSet):
+    """
+    Gestão de séries recorrentes (`/api/recurring/`), paginada por série.
+    """
+    queryset = RecurringTransaction.objects.all()
+    serializer_class = RecurringTransactionSerializer
+    permission_classes = [permissions.IsAuthenticated, RecursoLiberado('transacoes_recorrentes')]
+    pagination_class = PaginacaoPadrao
+    parametros_permitidos = PAGINACAO | frozenset({'type', 'status', 'frequency', 'search'})
+
+    def get_queryset(self):
+        pendentes_qs = Transaction.objects.filter(status='PENDING').order_by('date', 'created_at')
+        qs = (
+            super()
+            .get_queryset()
+            .select_related('account', 'credit_card', 'category', 'category__parent')
+            .prefetch_related(
+                'tags',
+                Prefetch('generated_transactions', queryset=pendentes_qs, to_attr='_prefetched_pendentes'),
+            )
+            .annotate(
+                generated_count_ann=Count('generated_transactions', distinct=True),
+                pending_count_ann=Count(
+                    'generated_transactions',
+                    filter=Q(generated_transactions__status='PENDING'),
+                    distinct=True,
+                ),
+            )
+        )
+
+        if self.action == 'list':
+            params = self.request.query_params
+            tipo = params.get('type')
+            if tipo and tipo != 'ALL':
+                if tipo not in TIPOS_DO_ENDPOINT:
+                    raise ValidationError({'type': ['Tipo inválido. Use ALL, INCOME ou EXPENSE.']})
+                qs = qs.filter(type=tipo)
+
+            status_param = params.get('status')
+            if status_param and status_param != 'ALL':
+                if status_param == 'ACTIVE':
+                    qs = qs.filter(is_active=True)
+                elif status_param == 'PAUSED':
+                    qs = qs.filter(is_active=False)
+                else:
+                    raise ValidationError({'status': ['Status inválido. Use ALL, ACTIVE ou PAUSED.']})
+
+            freq = params.get('frequency')
+            if freq and freq != 'ALL':
+                validas = {c[0] for c in RecurringTransaction.FREQUENCY_CHOICES}
+                if freq not in validas:
+                    raise ValidationError({'frequency': ['Frequência inválida. Use ALL, DAILY, WEEKLY, MONTHLY ou YEARLY.']})
+                qs = qs.filter(frequency=freq)
+
+            search = (params.get('search') or '').strip()
+            if search:
+                qs = qs.filter(description__icontains=search)
+
+        return qs.order_by('-is_active', F('next_due_date').asc(nulls_last=True), '-created_at')
+
+    def _resumo_das_series(self, usuario):
+        todas = list(
+            RecurringTransaction.objects.filter(user=usuario)
+            .only('type', 'amount', 'frequency', 'is_active')
+        )
+        ativas = [r for r in todas if r.is_active]
+        paused_count = len(todas) - len(ativas)
+        entradas = [r for r in ativas if r.type == 'INCOME']
+        saidas = [r for r in ativas if r.type != 'INCOME']
+
+        monthly_income = sum(
+            (valor_mensal_equivalente(r.amount, r.frequency) for r in entradas),
+            Decimal('0.00'),
+        )
+        monthly_expense = sum(
+            (valor_mensal_equivalente(r.amount, r.frequency) for r in saidas),
+            Decimal('0.00'),
+        )
+        pendentes = Transaction.objects.filter(
+            user=usuario,
+            recurring_source__isnull=False,
+            status='PENDING',
+            is_balance_adjustment=False,
+        ).aggregate(
+            qtd=Count('pk'),
+            soma=Coalesce(Sum('amount'), Decimal('0.00')),
+        )
+
+        return {
+            'active_count': len(ativas),
+            'paused_count': paused_count,
+            'income_count': len(entradas),
+            'expense_count': len(saidas),
+            'monthly_income': dinheiro(monthly_income),
+            'monthly_expense': dinheiro(monthly_expense),
+            'monthly_balance': dinheiro(monthly_income - monthly_expense),
+            'pending_occurrences_count': pendentes['qtd'],
+            'pending_occurrences_amount': dinheiro(pendentes['soma']),
+        }
+
+    def list(self, request, *args, **kwargs):
+        materializar_recorrencias(usuario=request.user)
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        resposta = self.get_paginated_response(self.get_serializer(page, many=True).data)
+        resposta.data['summary'] = self._resumo_das_series(request.user)
+        return resposta
+
+    @action(detail=True, methods=['post'])
+    def toggle(self, request, pk=None):
+        serie = self.get_object()
+        if serie.is_active:
+            serie.is_active = False
+            serie.next_due_date = None
+            serie.save(update_fields=['is_active', 'next_due_date', 'updated_at'])
+        else:
+            if serie.account_id and not serie.account.is_active:
+                raise ValidationError({
+                    'account': ['A conta vinculada foi excluída. Escolha outra conta antes de reativar.'],
+                })
+            proxima = calcular_proxima_data(
+                serie.start_date,
+                serie.frequency,
+                depois_de=serie.last_processed,
+                referencia=hoje(),
+                end_date=serie.end_date,
+            )
+            if proxima is None:
+                raise ValidationError({
+                    'end_date': ['O prazo final desta recorrência já passou. Edite a data final antes de reativar.'],
+                })
+            serie.is_active = True
+            serie.next_due_date = proxima
+            serie.save(update_fields=['is_active', 'next_due_date', 'updated_at'])
+            materializar_recorrencias(usuario=request.user)
+
+        atualizada = self.get_queryset().get(pk=serie.pk)
+        return Response(self.get_serializer(atualizada).data)
+
+    @action(detail=True, methods=['post'], url_path='generate-now')
+    def generate_now(self, request, pk=None):
+        serie = self.get_object()
+        if not serie.is_active or serie.next_due_date is None:
+            raise ValidationError({'detail': 'Esta recorrência está pausada ou encerrada.'})
+        if serie.account_id and not serie.account.is_active:
+            raise ValidationError({
+                'account': ['A conta vinculada foi excluída. Escolha outra conta.'],
+            })
+
+        exigir_adequacao(request.user)
+        conferir_limite(request.user, 'limite_transacoes_dia')
+
+        _, nova_tx = gerar_proxima_ocorrencia_agora(serie)
+        atualizada = self.get_queryset().get(pk=serie.pk)
+        return Response({
+            'recurring': self.get_serializer(atualizada).data,
+            'transaction': TransactionSerializer(nova_tx, context={'request': request}).data,
+        }, status=status.HTTP_201_CREATED)
+
+    def perform_destroy(self, instance):
+        with transaction.atomic():
+            Transaction.objects.filter(
+                user=self.request.user,
+                recurring_source=instance,
+                status='PENDING',
+            ).delete()
+            instance.delete()
