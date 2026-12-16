@@ -20,17 +20,17 @@ from .models import RegistroDeExclusao, SystemLog, User
 logger = logging.getLogger(__name__)
 
 # Os registros que pendem do usuário e saem com ele, como `(modelo, campo)`.
-# A ordem importa: `PagamentoDeFatura.conta` é PROTECT, então os pagamentos
-# saem antes das contas. Os demais saem na cascata do usuário.
+# A ordem importa: `PagamentoDeFatura.conta` e `Transaction.recurring_source`
+# são PROTECT, então saem antes das contas e das regras recorrentes.
 MODELOS_DO_USUARIO = (
     ('accounts.PagamentoDeFatura', 'user'),
-    ('accounts.Account', 'user'),
-    ('accounts.CreditCard', 'user'),
     # O plano e as divisões do salário saem antes das transações (SALARIO-17)
     ('salario.GestaoDoSalario', 'user'),
     ('salario.DivisaoDoSalario', 'user'),
     ('transactions.Transaction', 'user'),
     ('transactions.RecurringTransaction', 'user'),
+    ('accounts.Account', 'user'),
+    ('accounts.CreditCard', 'user'),
     ('transactions.Category', 'user'),
     ('transactions.ClasseDeDespesa', 'user'),
     ('transactions.Tag', 'user'),
@@ -104,6 +104,7 @@ def excluir_definitivamente(usuario, executor):
     """
     from accounts.models import PagamentoDeFatura
     from goals.models import Goal
+    from transactions.models import Transaction
 
     _remover_do_cloudinary(usuario)
 
@@ -113,6 +114,7 @@ def excluir_definitivamente(usuario, executor):
         # As imagens já saíram: o signal da meta não tenta de novo
         Goal.objects.filter(user_id=usuario_id).update(image=None)
         PagamentoDeFatura.objects.filter(user_id=usuario_id).delete()
+        Transaction.objects.filter(user_id=usuario_id).delete()
         logs = SystemLog.objects.filter(user_id=usuario_id)
         # Os registros de ações de administrador ficam só com o id interno (AD-030)
         logs.exclude(admin_name=SISTEMA).update(user=None, usuario_ref=usuario_id)

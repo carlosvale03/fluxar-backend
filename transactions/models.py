@@ -125,8 +125,9 @@ class Transaction(models.Model):
     installment_total = models.IntegerField(null=True, blank=True, help_text="Total de parcelas (ex: 12)")
     parent_transaction = models.ForeignKey('self', on_delete=models.CASCADE, null=True, blank=True, related_name='installments', help_text="Transação pai que originou o parcelamento")
 
-    # Recorrência (Link para template original, se houver)
-    recurring_source = models.ForeignKey('RecurringTransaction', on_delete=models.SET_NULL, null=True, blank=True, related_name='generated_transactions')
+    # Recorrência (Link para template original, se houver).
+    # PROTECT impede apagar a regra do banco enquanto houver lançamentos vinculados.
+    recurring_source = models.ForeignKey('RecurringTransaction', on_delete=models.PROTECT, null=True, blank=True, related_name='generated_transactions')
 
     # Data de pagamento (efetiva saída/entrada no caixa)
     payment_date = models.DateField(null=True, blank=True)
