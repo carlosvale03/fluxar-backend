@@ -165,6 +165,32 @@ class MatrizRevisadaTests(PermissoesTestCase):
         r_prem = self.client.put('/api/salary/plan/', plano_custom, format='json')
         self.assertEqual(r_prem.status_code, status.HTTP_200_OK)
 
+    def test_essencial_bloqueado_no_plano_sob_medida_e_insights_apply(self):
+        essencial = criar_usuario('smart_essential', plan='ESSENTIAL')
+        self.client.force_authenticate(user=essencial)
+
+        for url, corpo in (
+            ('/api/salary/smart-plan/preview/', {}),
+            ('/api/salary/smart-plan/apply/', {'pace': 'equilibrado'}),
+            ('/api/salary/insights/apply/', {'insight_id': 'x'}),
+        ):
+            r = self.client.post(url, corpo, format='json')
+            self.assertEqual(r.status_code, status.HTTP_403_FORBIDDEN, url)
+            self.assertEqual(r.data['code'], 'plan_locked', url)
+            self.assertEqual(r.data['feature'], 'partilha_completa', url)
+
+        # Mesmo enviando as partes 50/30/20, plan_origin SMART ou CUSTOM exige partilha_completa
+        r_smart_origin = self.client.put('/api/salary/plan/', {
+            'plan_origin': 'SMART',
+            'parts': [
+                {'name': 'Essenciais', 'rule_type': 'PERCENT', 'value': '50.00', 'destination_type': 'SALARY_ACCOUNT'},
+                {'name': 'Dispensáveis', 'rule_type': 'PERCENT', 'value': '30.00', 'destination_type': None},
+                {'name': 'Guardar', 'rule_type': 'PERCENT', 'value': '20.00', 'destination_type': None},
+            ],
+        }, format='json')
+        self.assertEqual(r_smart_origin.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(r_smart_origin.data['feature'], 'partilha_completa')
+
 
 class PrecosDePlanoAdminTests(PermissoesTestCase):
 

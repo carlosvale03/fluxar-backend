@@ -109,9 +109,10 @@ def _saidas_da_conta(usuario, conta_id, inicio, fim):
     )
 
 
-def elegiveis(usuario, recebimento):
+def elegiveis(usuario, recebimento, fim=None):
     """As saídas que podem ser descontadas na divisão do recebimento (SALARIO-64), da mais antiga para a mais recente."""
-    return _saidas_da_conta(usuario, recebimento.account_id, recebimento.date, fim_da_janela(usuario, recebimento))
+    fim = fim if fim is not None else fim_da_janela(usuario, recebimento)
+    return _saidas_da_conta(usuario, recebimento.account_id, recebimento.date, fim)
 
 
 def data_da_saida(saida):
@@ -165,15 +166,18 @@ def _parte_do_mapa(saida, mapa, partes):
     return _primeira(partes, lambda p: p.pk == parte_id)
 
 
-def sugestoes(usuario, saidas, partes):
-    """`{id da saída: (parte sugerida | None, nome do destino | None)}` (SALARIO-65, AD-065)."""
-    contas, metas = _destinos_das_transferencias(usuario, saidas)
+def sugestoes(usuario, saidas, partes, destinos=None):
+    """
+    `{id da saída: (parte sugerida | None, nome do destino | None, tipo_destino | None)}`
+    (SALARIO-65, AD-065). `tipo_destino` é `'GOAL'`, `'ACCOUNT'` ou `None`.
+    """
+    contas, metas = destinos if destinos is not None else _destinos_das_transferencias(usuario, saidas)
     com_classe = any(s.type in TIPOS_COM_CLASSE for s in saidas)
     classes = mapa_de_classes(usuario) if com_classe else {}
     mapa = planejamento.mapa(usuario) if com_classe else {}
     resultado = {}
     for saida in saidas:
-        sugerida = destino = None
+        sugerida = destino = tipo_destino = None
         if saida.type in TIPOS_COM_CLASSE:
             sugerida = _parte_do_mapa(saida, mapa, partes)
             referencia = referencia_da_classe(classes.get(saida.category_id))
@@ -186,34 +190,58 @@ def sugestoes(usuario, saidas, partes):
             conta = contas.get(saida.pk)
             if meta is not None:
                 destino = meta[1]
+                tipo_destino = 'GOAL'
                 sugerida = _primeira(partes, lambda p: p.tipo_de_destino == META and p.meta_id == meta[0])
             elif conta is not None:
                 destino = conta[1]
+                tipo_destino = 'ACCOUNT'
             if sugerida is None and conta is not None:
                 # O pote dono da conta que recebeu, pela primeira conta ou por uma a mais (AD-066)
                 sugerida = _primeira(partes, lambda p: str(conta[0]) in contas_do_pote(p))
         elif saida.credit_card_id is not None:
             destino = saida.credit_card.name
-        resultado[saida.pk] = (sugerida, destino)
+        resultado[saida.pk] = (sugerida, destino, tipo_destino)
     return resultado
 
 
-def depois_das_transferencias(usuario, recebimento, saidas):
+def depois_das_transferencias(usuario, recebimento, saidas, destinos=None, fim=None):
     """
     `{id da saída: {account_name, outflows}}` das transferências para outra
     conta do usuário que não são aporte em meta: as primeiras
     `SAIDAS_DEPOIS_DA_TRANSFERENCIA` saídas da conta de destino, da data da
     transferência até o fim da janela do recebimento, só como ajuda (AD-065).
     """
-    contas, metas = _destinos_das_transferencias(usuario, saidas)
+    contas, metas = destinos if destinos is not None else _destinos_das_transferencias(usuario, saidas)
     alvos = [s for s in saidas if s.pk in contas and s.pk not in metas]
     if not alvos:
         return {}
-    fim = fim_da_janela(usuario, recebimento)
+    fim = fim if fim is not None else fim_da_janela(usuario, recebimento)
+    contas_alvo = {contas[s.pk][0] for s in alvos}
+    inicio_min = min(s.date for s in alvos)
+    descontada = SaidaDescontada.objects.filter(transacao_ref=OuterRef('pk'), ativa=True)
+    todas_depois = (
+        Transaction.objects.filter(
+            Q(type__in=TIPOS_DE_SAIDA, date__gte=inicio_min, date__lte=fim)
+            | Q(type=COMPRA_NO_CARTAO, payment_date__gte=inicio_min, payment_date__lte=fim),
+            user=usuario, account_id__in=contas_alvo, status='COMPLETED',
+            divisao_do_salario__isnull=True, is_balance_adjustment=False,
+        )
+        .exclude(Exists(descontada))
+        .annotate(data_da_saida=Case(
+            When(type=COMPRA_NO_CARTAO, then=F('payment_date')), default=F('date'), output_field=DateField(),
+        ))
+        .select_related('category')
+        .order_by('data_da_saida', 'created_at', 'pk')
+    )
+    por_conta = {}
+    for outra in todas_depois:
+        por_conta.setdefault(outra.account_id, []).append(outra)
     resultado = {}
     for saida in alvos:
         conta_id, nome = contas[saida.pk]
-        depois = _saidas_da_conta(usuario, conta_id, saida.date, fim)[:SAIDAS_DEPOIS_DA_TRANSFERENCIA]
+        depois = [
+            outra for outra in por_conta.get(conta_id, ()) if outra.data_da_saida >= saida.date
+        ][:SAIDAS_DEPOIS_DA_TRANSFERENCIA]
         resultado[saida.pk] = {
             'account_name': nome,
             'outflows': [
@@ -319,7 +347,7 @@ def gastos_por_parte(descontadas):
     return gastos
 
 
-def saida_em_json(saida, sugerida, destino, partilhas=(), repartida=False, depois=None):
+def saida_em_json(saida, sugerida, destino, tipo_destino=None, partilhas=(), repartida=False, depois=None):
     """
     Uma saída na revisão (SALARIO-64, SALARIO-65, SALARIO-71, AD-065):
     `part_id` é a parte da saída descontada inteira, `split` a repartição do
@@ -333,6 +361,7 @@ def saida_em_json(saida, sugerida, destino, partilhas=(), repartida=False, depoi
         'amount': dinheiro(saida.amount),
         'type': saida.type,
         'destination_name': destino,
+        'destination_kind': tipo_destino,
         'category_name': saida.category.name if saida.category_id else None,
         'suggested_part_id': str(sugerida.pk) if sugerida is not None else None,
         'part_id': str(inteira.pk) if inteira is not None else None,

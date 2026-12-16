@@ -258,7 +258,7 @@ class SugestoesTests(SaidasTestCase):
 
         self.assertEqual(self.sugeridas()[str(saida.pk)], {
             'id': str(saida.pk), 'date': '2026-10-06', 'description': 'Mercado do mês', 'amount': '130.00',
-            'type': 'EXPENSE', 'destination_name': None, 'category_name': 'Comida',
+            'type': 'EXPENSE', 'destination_name': None, 'destination_kind': None, 'category_name': 'Comida',
             'suggested_part_id': self.necessidades, 'part_id': None, 'split': [], 'after_transfer': None,
         })
 
@@ -682,7 +682,7 @@ class ComprasNoCartaoTests(SaidasTestCase):
         self.assertEqual(self.listadas(resposta), [str(antes.pk), str(compra.pk), str(depois.pk)])
         self.assertEqual(resposta.data['outflows'][1], {
             'id': str(compra.pk), 'date': '2026-10-07', 'description': 'Farmácia', 'amount': '130.00',
-            'type': 'CREDIT_CARD', 'destination_name': 'Cartão A', 'category_name': 'Comida',
+            'type': 'CREDIT_CARD', 'destination_name': 'Cartão A', 'destination_kind': None, 'category_name': 'Comida',
             'suggested_part_id': self.necessidades, 'part_id': None, 'split': [], 'after_transfer': None,
         })
 

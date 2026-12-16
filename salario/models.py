@@ -46,6 +46,27 @@ ESSENCIAL = 'ESSENCIAL'
 DISPENSAVEL = 'DISPENSAVEL'
 REFERENCIAS = [(ESSENCIAL, 'Essencial'), (DISPENSAVEL, 'Dispensável')]
 
+# Origem do plano salvo e ritmo do modelo Sob medida (Partilha Inteligente)
+ORIGEM_SOB_MEDIDA = 'SMART'
+ORIGEM_MODELO = 'TEMPLATE'
+ORIGEM_PERSONALIZADO = 'CUSTOM'
+ORIGENS_DO_PLANO = [
+    ('', ''),
+    (ORIGEM_SOB_MEDIDA, 'Sob medida'),
+    (ORIGEM_MODELO, 'Modelo'),
+    (ORIGEM_PERSONALIZADO, 'Personalizado'),
+]
+
+RITMO_CONFORTAVEL = 'confortavel'
+RITMO_EQUILIBRADO = 'equilibrado'
+RITMO_ACELERADO = 'acelerado'
+RITMOS = [
+    ('', ''),
+    (RITMO_CONFORTAVEL, 'Confortável'),
+    (RITMO_EQUILIBRADO, 'Equilibrado'),
+    (RITMO_ACELERADO, 'Acelerado'),
+]
+
 
 class GestaoDoSalario(models.Model):
     """
@@ -60,10 +81,15 @@ class GestaoDoSalario(models.Model):
     plano_salvo = models.BooleanField(default=False)
     # "Fazer depois" ou a conclusão do assistente do plano do mês (PMES-40, PMES-44)
     assistente_concluido_em = models.DateTimeField(null=True, blank=True)
+    # Marca da primeira gravação do mapa de categorias para detectar categorias novas (PMES-23)
+    mapa_iniciado_em = models.DateTimeField(null=True, blank=True)
     # AD-070: somar o dinheiro em conta ao salário no comprometido; as contas
     # fora da soma ficam gravadas, e a conta nova entra sozinha
     mostrar_contas = models.BooleanField(default=False)
     contas_fora_da_soma = models.ManyToManyField('accounts.Account', blank=True, related_name='+')
+    origem_do_plano = models.CharField(max_length=20, choices=ORIGENS_DO_PLANO, blank=True, default='')
+    ritmo = models.CharField(max_length=15, choices=RITMOS, blank=True, default='')
+    perfil_cold_start = models.JSONField(null=True, blank=True)
     atualizada_em = models.DateTimeField(auto_now=True)
 
     def __str__(self):
@@ -345,3 +371,23 @@ class RepeticaoDispensada(models.Model):
 
     def __str__(self):
         return f'Repetição dispensada {self.pk}'
+
+
+class SugestaoDispensada(models.Model):
+    """
+    Sugestão de recalibração dispensada pelo usuário ("Agora não") com cooldown
+    de 60 dias e reabertura automática se o desvio agravar >= 50%.
+    """
+    gestao = models.ForeignKey(GestaoDoSalario, on_delete=models.CASCADE, related_name='sugestoes_dispensadas')
+    tipo = models.CharField(max_length=30)
+    chave_alvo = models.CharField(max_length=120)
+    metrica_na_dispensa = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    dispensada_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['gestao', 'tipo', 'chave_alvo'], name='sugestao_dispensada_unica'),
+        ]
+
+    def __str__(self):
+        return f'Sugestão dispensada {self.pk}'
