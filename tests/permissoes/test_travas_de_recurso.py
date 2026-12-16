@@ -216,6 +216,9 @@ def chamadas_do_catalogo(t):
             ('divisão', lambda: c.get('/api/salary/divisions/00000000-0000-0000-0000-000000000000/'), 404),
             ('desfazer', lambda: c.post('/api/salary/divisions/00000000-0000-0000-0000-000000000000/undo/'), 404),
         ],
+        'partilha_completa': [
+            ('salvar plano diferente do 50/30/20', lambda: c.put('/api/salary/plan/', {'parts': []}, format='json'), 200),
+        ],
         'vinculos': [
             ('vincular', lambda: c.post(
                 f'/api/transactions/{t.despesa_avulsa("Transporte").pk}/link/',
@@ -249,7 +252,7 @@ class UmaRotaPorTravaTests(TravasTestCase):
 
     def test_o_catalogo_com_rota_tem_17_chaves(self):
         self.assertEqual(set(chamadas_do_catalogo(self)), set(RECURSOS) - SEM_ROTA)
-        self.assertEqual(len(chamadas_do_catalogo(self)), 19)
+        self.assertEqual(len(chamadas_do_catalogo(self)), 20)
 
     def test_relatorios_avancados(self):
         self.conferir('relatorios_avancados', chamadas_do_catalogo(self)['relatorios_avancados'])
