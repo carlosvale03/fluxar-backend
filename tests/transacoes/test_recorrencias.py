@@ -315,3 +315,71 @@ class RecorrenciasFluxoPorSerieTests(SaldoTestCase):
             certos_out = planejamento.certos(self.a.usuario, 2026, 10)
             self.assertEqual(len(certos_out.get(self.a.despesa.pk, [])), 1)
             self.assertEqual(certos_out[self.a.despesa.pk][0]['date'], '2026-10-20')
+
+    def test_cancel_pending_reverte_antecipacao_fora_da_janela(self):
+        inicio = hoje()
+        r = self._criar_via_recurring(start_date=inicio.isoformat())
+        self.assertEqual(r.status_code, status.HTTP_201_CREATED, r.data)
+        serie_id = r.data['id']
+        proxima_original = r.data['next_due_date']
+
+        # Antecipa o próximo ciclo (que está ~1 mês à frente, fora da janela de 5d)
+        r_gen = self.cliente.post(f'{URL_RECURRING}{serie_id}/generate-now/', format='json')
+        self.assertEqual(r_gen.status_code, status.HTTP_201_CREATED, r_gen.data)
+        tx_id = r_gen.data['transaction']['id']
+        self.assertGreater(r_gen.data['recurring']['next_due_date'], proxima_original)
+
+        # Desfaz o pendente gerado
+        r_cancel = self.cliente.post(
+            f'{URL_RECURRING}{serie_id}/cancel-pending/',
+            {'transaction_id': tx_id},
+            format='json',
+        )
+        self.assertEqual(r_cancel.status_code, status.HTTP_200_OK, r_cancel.data)
+        self.assertFalse(Transaction.objects.filter(pk=tx_id).exists())
+        self.assertEqual(r_cancel.data['last_processed'], inicio.isoformat())
+        self.assertEqual(r_cancel.data['next_due_date'], proxima_original)
+        self.assertIsNone(r_cancel.data['next_pending_transaction'])
+
+        # Motor não recria porque está fora da janela
+        geradas, falhas = materializar_recorrencias(usuario=self.a.usuario)
+        self.assertEqual((geradas, falhas), (0, 0))
+        self.assertEqual(Transaction.objects.filter(recurring_source_id=serie_id).count(), 1)
+
+    def test_cancel_pending_dentro_da_janela_nao_recria_nem_recusa_sem_pendente(self):
+        em_2_dias = hoje() + timedelta(days=2)
+        serie = RecurringTransaction.objects.create(
+            user=self.a.usuario, description='Luz', amount=Decimal('180.00'),
+            type='EXPENSE', account=self.a.conta, category=self.a.despesa,
+            frequency='MONTHLY', start_date=em_2_dias, next_due_date=em_2_dias,
+        )
+        materializar_recorrencias(usuario=self.a.usuario)
+        tx_pendente = Transaction.objects.get(recurring_source=serie, status='PENDING')
+
+        r_cancel = self.cliente.post(
+            f'{URL_RECURRING}{serie.pk}/cancel-pending/',
+            {'transaction_id': str(tx_pendente.pk)},
+            format='json',
+        )
+        self.assertEqual(r_cancel.status_code, status.HTTP_200_OK, r_cancel.data)
+        self.assertFalse(Transaction.objects.filter(pk=tx_pendente.pk).exists())
+        self.assertGreater(r_cancel.data['next_due_date'], em_2_dias.isoformat())
+
+        # Rodar motor de novo não recria o ciclo cancelado
+        geradas, _ = materializar_recorrencias(usuario=self.a.usuario)
+        self.assertEqual(geradas, 0)
+
+        # Sem pendente retorna 400
+        r_vazio = self.cliente.post(f'{URL_RECURRING}{serie.pk}/cancel-pending/', format='json')
+        self.assertEqual(r_vazio.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Isolamento: outro usuário recebe 404
+        serie_b = RecurringTransaction.objects.create(
+            user=self.b.usuario, description='Alheia', amount=Decimal('10.00'),
+            type='EXPENSE', account=self.b.conta, frequency='MONTHLY',
+            start_date=hoje(), next_due_date=hoje(),
+        )
+        self.assertEqual(
+            self.cliente.post(f'{URL_RECURRING}{serie_b.pk}/cancel-pending/', format='json').status_code,
+            404,
+        )

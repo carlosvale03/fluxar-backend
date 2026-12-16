@@ -11,6 +11,7 @@ from datetime import timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.db import transaction
+from django.db.models import Max
 
 from accounts.faturas import dia_no_mes, mes_seguinte
 from core.datas import hoje
@@ -203,6 +204,61 @@ def gerar_proxima_ocorrencia_agora(serie):
             travada.is_active = False
         travada.save(update_fields=['last_processed', 'next_due_date', 'is_active', 'updated_at'])
         return travada, nova_tx
+
+
+def cancelar_pendente_da_serie(serie, transaction_id=None, data_hoje=None):
+    """
+    Remove uma ocorrência `PENDING` da série, recalcula `last_processed` e
+    ajusta `next_due_date`:
+    - Se a data cancelada estiver além da janela automática, restaura `next_due_date`
+      para ela (revertendo uma antecipação).
+    - Se já estiver dentro da janela automática, avança `next_due_date` para o
+      próximo ciclo para não recriar imediatamente na rotina.
+    """
+    with transaction.atomic():
+        travada = RecurringTransaction.objects.select_for_update(of=('self',)).get(pk=serie.pk)
+        qs = Transaction.objects.filter(
+            user_id=travada.user_id,
+            recurring_source=travada,
+            status='PENDING',
+        )
+        if transaction_id:
+            try:
+                tx = qs.filter(pk=transaction_id).first()
+            except (ValueError, TypeError):
+                tx = None
+        else:
+            tx = qs.order_by('-date', '-created_at').first()
+
+        if tx is None:
+            return None
+
+        data_cancelada = tx.date
+        tx.delete()
+
+        ultima_restante = Transaction.objects.filter(
+            user_id=travada.user_id,
+            recurring_source=travada,
+        ).aggregate(Max('date'))['date__max']
+        travada.last_processed = ultima_restante
+
+        data_ref = data_hoje or hoje()
+        limite_janela = data_ref + timedelta(days=dias_de_antecedencia(travada.frequency))
+        if travada.is_active:
+            if data_cancelada > limite_janela:
+                if travada.next_due_date is None or data_cancelada < travada.next_due_date:
+                    travada.next_due_date = data_cancelada
+            else:
+                if travada.next_due_date is None or travada.next_due_date <= data_cancelada:
+                    travada.next_due_date = calcular_proxima_data(
+                        travada.start_date,
+                        travada.frequency,
+                        depois_de=data_cancelada,
+                        end_date=travada.end_date,
+                    )
+
+        travada.save(update_fields=['last_processed', 'next_due_date', 'updated_at'])
+        return travada, data_cancelada
 
 
 def _materializar_serie(serie_id, data_hoje):

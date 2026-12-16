@@ -8,7 +8,8 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from .models import Transaction, Category, ClasseDeDespesa, Tag, RecurringTransaction
 from .recorrencias import (
-    calcular_proxima_data, gerar_proxima_ocorrencia_agora, materializar_recorrencias,
+    calcular_proxima_data, cancelar_pendente_da_serie,
+    gerar_proxima_ocorrencia_agora, materializar_recorrencias,
     valor_mensal_equivalente,
 )
 from .serializers import (
@@ -744,6 +745,16 @@ class RecurringTransactionViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, 
             'recurring': self.get_serializer(atualizada).data,
             'transaction': TransactionSerializer(nova_tx, context={'request': request}).data,
         }, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['post'], url_path='cancel-pending')
+    def cancel_pending(self, request, pk=None):
+        serie = self.get_object()
+        transaction_id = request.data.get('transaction_id') if isinstance(request.data, dict) else None
+        resultado = cancelar_pendente_da_serie(serie, transaction_id=transaction_id)
+        if resultado is None:
+            raise ValidationError({'detail': 'Nenhum lançamento pendente encontrado para cancelar.'})
+        atualizada = self.get_queryset().get(pk=serie.pk)
+        return Response(self.get_serializer(atualizada).data, status=status.HTTP_200_OK)
 
     def perform_destroy(self, instance):
         with transaction.atomic():
