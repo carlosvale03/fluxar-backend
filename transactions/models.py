@@ -252,12 +252,14 @@ class RecurringTransaction(models.Model):
     account = models.ForeignKey('accounts.Account', on_delete=models.CASCADE, null=True, blank=True)
     credit_card = models.ForeignKey('accounts.CreditCard', on_delete=models.CASCADE, null=True, blank=True)
     category = models.ForeignKey(Category, on_delete=models.SET_NULL, null=True, blank=True)
-    
+    tags = models.ManyToManyField(Tag, blank=True)
+
     # Controle de Recorrência
     frequency = models.CharField(max_length=10, choices=FREQUENCY_CHOICES)
     start_date = models.DateField()
     end_date = models.DateField(null=True, blank=True)
     last_processed = models.DateField(null=True, blank=True)
+    next_due_date = models.DateField(null=True, blank=True, db_index=True)
     
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
