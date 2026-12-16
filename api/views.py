@@ -47,6 +47,7 @@ from .exclusao import ExclusaoFalhou, excluir_contas_vencidas, excluir_definitiv
 from .limpeza import LimpezaFalhou, limpar_dados
 from .saude import saude
 from .winback import enviar_emails_winback_trial
+from transactions.recorrencias import materializar_recorrencias
 from .cookies import (
     NOME_DO_COOKIE,
     apagar_cookie_de_renovacao,
@@ -1476,11 +1477,14 @@ class RotinaDiariaView(APIView):
 
         excluidas, falhas = excluir_contas_vencidas()
         winback_enviados, winback_falhas = enviar_emails_winback_trial()
+        recorrentes_geradas, recorrentes_falhas = materializar_recorrencias()
         return Response({
             "excluidas": excluidas,
             "falhas": falhas,
             "winback_enviados": winback_enviados,
             "winback_falhas": winback_falhas,
+            "recorrentes_geradas": recorrentes_geradas,
+            "recorrentes_falhas": recorrentes_falhas,
         }, status=status.HTTP_200_OK)
 
 # Sem transação de banco por requisição: o health responde mesmo sem acesso

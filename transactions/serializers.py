@@ -3,9 +3,11 @@ from django.db import transaction
 from dateutil.relativedelta import relativedelta
 from .models import Transaction, Category, ClasseDeDespesa, Tag, RecurringTransaction, CorrecaoDeCategoria
 from accounts.models import Account, CreditCard
+from .recorrencias import calcular_proxima_data
 from .services import TransactionService
 from .classes import classes_efetivas
 from .vinculos import ListaComVinculos, dados_dos_vinculos, desfazer_vinculos, raiz_da_compra, vincular
+from core.datas import hoje
 from core.fields import (
     OwnedPrimaryKeyRelatedField, CONTA_NAO_ENCONTRADA, CARTAO_NAO_ENCONTRADO,
     CATEGORIA_NAO_ENCONTRADA, TAG_NAO_ENCONTRADA, CLASSE_NAO_ENCONTRADA, TRANSACAO_NAO_ENCONTRADA,
@@ -394,8 +396,14 @@ class TransactionSerializer(serializers.ModelSerializer):
         if principal is not None:
             transaction.principal = vincular(transaction, principal).principal
             
-        # 2. Lógica de Recorrência
+        # 2. Lógica de Recorrência: cria apenas a série (sem 12 lançamentos antecipados)
         if is_recurring and frequency:
+            proxima_data = calcular_proxima_data(
+                transaction.date,
+                frequency,
+                depois_de=transaction.date,
+                referencia=hoje(),
+            )
             recur = RecurringTransaction.objects.create(
                 user=user,
                 description=transaction.description,
@@ -405,43 +413,17 @@ class TransactionSerializer(serializers.ModelSerializer):
                 credit_card=transaction.credit_card,
                 category=transaction.category,
                 frequency=frequency,
-                start_date=transaction.date
+                start_date=transaction.date,
+                last_processed=transaction.date,
+                next_due_date=proxima_data,
             )
-            
+            if tags:
+                recur.tags.set(tags)
+
             # Vincular a transação original ao template
             transaction.recurring_source = recur
             transaction.save(update_fields=['recurring_source'])
 
-            # 3. Gerar ocorrências futuras (LIMIT de 12 meses/ciclos no total)
-            current_date = transaction.date
-            
-            # Já criamos a primeira. Gerar mais 11 futuras.
-            for _ in range(11):
-                if frequency == 'DAILY': delta = relativedelta(days=1)
-                elif frequency == 'WEEKLY': delta = relativedelta(weeks=1)
-                elif frequency == 'MONTHLY': delta = relativedelta(months=1)
-                elif frequency == 'YEARLY': delta = relativedelta(years=1)
-                else: break
-                
-                current_date += delta
-                
-                # Criar transação futura
-                future_txn = Transaction.objects.create(
-                    user=user,
-                    description=transaction.description,
-                    amount=transaction.amount,
-                    type=transaction.type,
-                    account=transaction.account,
-                    credit_card=transaction.credit_card,
-                    category=transaction.category,
-                    date=current_date,
-                    # Geradas nascem pendentes, inclusive as receitas (SALDO-20, AD-002)
-                    status='PENDING',
-                    recurring_source=recur
-                )
-                if tags:
-                    future_txn.tags.set(tags)
-            
         return transaction
 
     def update(self, instance, validated_data):

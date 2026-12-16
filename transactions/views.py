@@ -378,7 +378,8 @@ class TransactionViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.
                 user=request.user, recurring_source=serie, status='PENDING',
             ).delete()
             serie.is_active = False
-            serie.save(update_fields=['is_active', 'updated_at'])
+            serie.next_due_date = None
+            serie.save(update_fields=['is_active', 'next_due_date', 'updated_at'])
             return Response({'status': f'{deleted_count} transações removidas.'})
             
         if transfer_id:
