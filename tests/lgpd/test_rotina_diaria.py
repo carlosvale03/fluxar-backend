@@ -115,7 +115,10 @@ class RotaDaRotinaDiariaTests(APITestCase):
         resposta = self.client.post(ROTA, HTTP_AUTHORIZATION=f'Bearer {TOKEN}')
 
         self.assertEqual(resposta.status_code, 200)
-        self.assertEqual(resposta.json(), {'excluidas': 1, 'falhas': 0})
+        self.assertEqual(
+            resposta.json(),
+            {'excluidas': 1, 'falhas': 0, 'winback_enviados': 0, 'winback_falhas': 0},
+        )
         self.assertFalse(User.objects.filter(pk=self.vencida.pk).exists())
         self.assertEqual(
             RegistroDeExclusao.objects.get(usuario_id=self.vencida.pk).executada_por, RegistroDeExclusao.ROTINA,
@@ -129,7 +132,10 @@ class RotaDaRotinaDiariaTests(APITestCase):
         resposta = self.client.post(ROTA, HTTP_AUTHORIZATION=f'Bearer {TOKEN}')
 
         self.assertEqual(resposta.status_code, 200)
-        self.assertEqual(resposta.json(), {'excluidas': 0, 'falhas': 1})
+        self.assertEqual(
+            resposta.json(),
+            {'excluidas': 0, 'falhas': 1, 'winback_enviados': 0, 'winback_falhas': 0},
+        )
         self.assertTrue(User.objects.filter(pk=self.vencida.pk).exists())
 
     @override_settings(ROTINA_DIARIA_TOKEN='')

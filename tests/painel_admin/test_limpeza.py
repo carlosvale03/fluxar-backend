@@ -217,8 +217,8 @@ class ModelosDaLimpezaTests(PainelAdminTestCase):
         self.assertEqual(apagados & set(MANTIDOS_NA_LIMPEZA), set())
         self.assertEqual(
             set(MANTIDOS_NA_LIMPEZA),
-            {'api.Sessao', 'api.EmailVerificationToken', 'api.PasswordResetToken', 'api.AceiteDosTermos',
-             'api.DecisaoDeConsentimento', 'admin.LogEntry'},
+            {'api.Sessao', 'api.EmailVerificationToken', 'api.PasswordResetToken', 'api.TrialExtensaoToken',
+             'api.AceiteDosTermos', 'api.DecisaoDeConsentimento', 'admin.LogEntry'},
         )
 
 

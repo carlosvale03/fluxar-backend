@@ -36,14 +36,17 @@ from .models import (
     EmailVerificationToken,
     GlobalSetting,
     PasswordResetToken,
+    PrecoDePlano,
     RegistroDeExclusao,
     SystemLog,
     TravaDePlano,
+    TrialExtensaoToken,
 )
 from .auditoria import Acoes, registrar
 from .exclusao import ExclusaoFalhou, excluir_contas_vencidas, excluir_definitivamente
 from .limpeza import LimpezaFalhou, limpar_dados
 from .saude import saude
+from .winback import enviar_emails_winback_trial
 from .cookies import (
     NOME_DO_COOKIE,
     apagar_cookie_de_renovacao,
@@ -464,9 +467,11 @@ class PlansView(ParametrosConhecidosMixin, APIView):
     permission_classes = (permissions.IsAuthenticated,)
 
     def get(self, request):
+        config = travas.configuracao()
         return Response({
             "plan": request.user.plan,
-            "catalog": travas.catalogo_com_valores(travas.configuracao()),
+            "catalog": travas.catalogo_com_valores(config),
+            "prices": travas.precos_na_api(config),
         })
 
 
@@ -545,6 +550,78 @@ class PlansAdequarView(APIView):
             'downgrade_required': False,
             'deactivated_accounts': deactivated_accounts,
             'deactivated_categories': deactivated_categories,
+        })
+
+
+class PlansEstenderTrialView(SemTransacaoPorRequisicao, APIView):
+    """
+    Valida e ativa o convite de win-back enviado por e-mail (+16 dias grátis
+    do plano Premium, totalizando 30 dias sem cartão).
+    """
+    permission_classes = (permissions.AllowAny,)
+    authentication_classes = ()
+    throttle_classes = (LinkIPThrottle,)
+
+    TOKEN_INVALIDO = 'Link inválido, expirado ou já utilizado.'
+    DIAS_EXTENSAO = 16
+
+    def _buscar_token_valido(self, valor):
+        try:
+            chave = uuid.UUID(str(valor).strip())
+        except (ValueError, AttributeError):
+            return None
+        registro = TrialExtensaoToken.objects.select_related('user').filter(token=chave).first()
+        if registro is None or not registro.is_valid():
+            return None
+        usuario = registro.user
+        if not usuario.is_active or usuario.plan != 'COMMON' or usuario.trial_extensao_usada_em is not None:
+            return None
+        return registro
+
+    def get(self, request):
+        token = request.query_params.get('token', '')
+        registro = self._buscar_token_valido(token)
+        if registro is None:
+            return Response({'valid': False, 'detail': self.TOKEN_INVALIDO}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'valid': True, 'days': self.DIAS_EXTENSAO})
+
+    def post(self, request):
+        token = request.data.get('token', '') if hasattr(request.data, 'get') else ''
+        try:
+            chave = uuid.UUID(str(token).strip())
+        except (ValueError, AttributeError):
+            return Response({'detail': self.TOKEN_INVALIDO}, status=status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            registro = TrialExtensaoToken.objects.select_for_update().filter(token=chave).first()
+            if registro is None or not registro.is_valid():
+                return Response({'detail': self.TOKEN_INVALIDO}, status=status.HTTP_400_BAD_REQUEST)
+            usuario = User.objects.select_for_update().get(pk=registro.user_id)
+            if not usuario.is_active or usuario.plan != 'COMMON' or usuario.trial_extensao_usada_em is not None:
+                return Response({'detail': self.TOKEN_INVALIDO}, status=status.HTTP_400_BAD_REQUEST)
+
+            agora = timezone.now()
+            base = usuario.trial_ends_at if usuario.trial_ends_at and usuario.trial_ends_at > agora else agora
+            usuario.trial_ends_at = base + timedelta(days=self.DIAS_EXTENSAO)
+            usuario.trial_extensao_usada_em = agora
+            usuario.save(update_fields=['trial_ends_at', 'trial_extensao_usada_em'])
+
+            registro.used = True
+            registro.save(update_fields=['used'])
+
+            registrar(
+                None,
+                Acoes.EXTEND_TRIAL,
+                usuario=usuario,
+                antes='TRIAL_EXPIRED',
+                depois='TRIAL_EXTENDED_16D',
+                descricao=f'Extensão de trial (+{self.DIAS_EXTENSAO} dias) ativada via convite por e-mail.',
+            )
+
+        return Response({
+            'activated': True,
+            'days': self.DIAS_EXTENSAO,
+            'trial_ends_at': _data_na_api(usuario.trial_ends_at),
         })
 
 class UserAvatarView(APIView):
@@ -1047,6 +1124,7 @@ class AdminPlansView(ParametrosConhecidosMixin, APIView):
         return Response({
             "testing_unlock": config.testing_unlock,
             "catalog": travas.catalogo_com_valores(config),
+            "prices": travas.precos_na_api(config),
         })
 
     def get(self, request):
@@ -1058,10 +1136,43 @@ class AdminPlansView(ParametrosConhecidosMixin, APIView):
         dados = serializer.validated_data
         if 'testing_unlock' in dados:
             self.gravar_liberacao(request, dados['testing_unlock'])
+        elif 'monthly_price' in dados:
+            self.gravar_preco(request, dados)
         else:
             self.gravar_trava(request, dados)
         travas.invalidar()
         return self.resposta()
+
+    def gravar_preco(self, request, dados):
+        plano = dados['plan']
+        mensal_padrao, anual_padrao = travas.PRECOS_PADRAO[plano]
+        registro, _ = PrecoDePlano.objects.get_or_create(
+            plano=plano,
+            defaults={
+                'valor_mensal': mensal_padrao,
+                'valor_anual_mensal': anual_padrao,
+            },
+        )
+        registro = PrecoDePlano.objects.select_for_update().get(pk=registro.pk)
+        antes_mensal = f'{registro.valor_mensal:.2f}'
+        antes_anual = f'{registro.valor_anual_mensal:.2f}'
+        depois_mensal = f"{dados['monthly_price']:.2f}"
+        depois_anual = f"{dados['annual_monthly_price']:.2f}"
+        if (antes_mensal, antes_anual) == (depois_mensal, depois_anual):
+            return
+        antes = f"R$ {antes_mensal}/mês (anual R$ {antes_anual}/mês)"
+        depois = f"R$ {depois_mensal}/mês (anual R$ {depois_anual}/mês)"
+        registro.valor_mensal = dados['monthly_price']
+        registro.valor_anual_mensal = dados['annual_monthly_price']
+        registro.atualizado_por = request.user
+        registro.save(update_fields=['valor_mensal', 'valor_anual_mensal', 'atualizado_por', 'atualizado_em'])
+        registrar(
+            request.user,
+            Acoes.UPDATE_PLAN_PRICE,
+            antes=antes,
+            depois=depois,
+            descricao=f"Preço do plano {plano}: {antes} -> {depois}.",
+        )
 
     def gravar_liberacao(self, request, ligada):
         setting, _ = GlobalSetting.objects.get_or_create(key='testing_unlock', defaults={'value': 'true'})
@@ -1364,7 +1475,13 @@ class RotinaDiariaView(APIView):
             return Response(self.TOKEN_RECUSADO, status=status.HTTP_401_UNAUTHORIZED)
 
         excluidas, falhas = excluir_contas_vencidas()
-        return Response({"excluidas": excluidas, "falhas": falhas}, status=status.HTTP_200_OK)
+        winback_enviados, winback_falhas = enviar_emails_winback_trial()
+        return Response({
+            "excluidas": excluidas,
+            "falhas": falhas,
+            "winback_enviados": winback_enviados,
+            "winback_falhas": winback_falhas,
+        }, status=status.HTTP_200_OK)
 
 # Sem transação de banco por requisição: o health responde mesmo sem acesso
 # ao banco (SESSAO-23), e o ATOMIC_REQUESTS abriria a conexão antes da view

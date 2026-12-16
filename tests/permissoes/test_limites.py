@@ -97,7 +97,9 @@ class LimiteDeContasTests(LimitesTestCase):
 class CadaLimiteTests(LimitesTestCase):
 
     def test_cada_limite_aceita_abaixo_e_recusa_no_limite(self):
-        limites_de_criacao = [c for c in LIMITES if c not in ('limite_transacoes_dia', 'limite_parcelas')]
+        limites_de_criacao = [
+            c for c in LIMITES if c not in ('limite_transacoes_dia', 'limite_importacoes_mes', 'limite_parcelas')
+        ]
         for chave in limites_de_criacao:
             with self.subTest(chave=chave):
                 limite = self.uso(chave) + 1

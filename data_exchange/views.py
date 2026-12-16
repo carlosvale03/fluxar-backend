@@ -1,8 +1,9 @@
 import json
+from django.db import transaction
+from django.http import HttpResponse
 from rest_framework import views, status, permissions, parsers
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
-from django.http import HttpResponse
 from accounts.models import Account
 from transactions.classes import mapa_de_classes
 from transactions.filtros import filtrar_transacoes
@@ -11,11 +12,12 @@ from .importacao import completa
 from .importacao.gravacao import Gravacao
 from .importacao.interpretacao import Interpretador, interpretar_ofx
 from .importacao.leitura import contas_da_planilha, ler_ofx, ler_planilha
+from .models import RegistroDeImportacao
 from .serializers import ler_plano
 from .services import ExportService
 from core.fields import get_owned_or_400, CONTA_NAO_ENCONTRADA
 from core.filtros import ParametrosConhecidosMixin
-from core.travas import RecursoLiberado, acesso
+from core.travas import RecursoLiberado, acesso, conferir_limite
 
 # Erros no formato do DRF, em português e sem o texto da exceção (CONTRATO-29)
 ARQUIVO_NAO_ENVIADO = 'Arquivo não enviado.'
@@ -100,8 +102,12 @@ class ImportSpreadsheetView(views.APIView):
         linhas = ler_planilha(file_obj, mapping, import_type)
         interpretador = Interpretador(request.user, mapping, import_type, account, account_mapping)
         resultados = [interpretador.planilha(linha) for linha in linhas]
+        with transaction.atomic():
+            conferir_limite(request.user, 'limite_importacoes_mes')
+            resumo = Gravacao(request.user).importar(resultados)
+            RegistroDeImportacao.objects.create(user=request.user, tipo='PLANILHA')
         # Sempre 200 com o resumo quando o arquivo é aceito (IMPORT-29, IMPORT-31)
-        return Response(Gravacao(request.user).importar(resultados), status=status.HTTP_200_OK)
+        return Response(resumo, status=status.HTTP_200_OK)
 
 class ImportacaoCompletaMixin:
     """
@@ -133,7 +139,11 @@ class ImportacaoView(ImportacaoCompletaMixin, views.APIView):
 
     def post(self, request):
         file_obj, plano, tags_liberadas = self.entrada(request)
-        return Response(completa.importar(request.user, file_obj, plano, tags_liberadas), status=status.HTTP_200_OK)
+        with transaction.atomic():
+            conferir_limite(request.user, 'limite_importacoes_mes')
+            resumo = completa.importar(request.user, file_obj, plano, tags_liberadas)
+            RegistroDeImportacao.objects.create(user=request.user, tipo='COMPLETA')
+        return Response(resumo, status=status.HTTP_200_OK)
 
 
 # Parâmetros conhecidos da exportação (CONTRATO-14)

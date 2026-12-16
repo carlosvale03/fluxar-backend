@@ -15,14 +15,14 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.filtros import ParametrosConhecidosMixin
-from core.travas import RecursoLiberado, acesso
+from core.travas import PlanoBloqueado, RecursoLiberado, acesso
 from core.valores import dinheiro
 from reports import regras
 
 from . import divisao, entradas, insights, inteligencia, padroes, planejamento, plano
 from .calculo import dividir
 from .models import CategoriaNaParte, DivisaoDoSalario, GastoPlanejado
-from .modelos import MODELOS, REGRA_DOS_MODELOS
+from .modelos import MODELOS, POR_CODIGO, REGRA_DOS_MODELOS
 from .referencias import referencias
 from .serializers import (
     SEM_PLANO_DE_DIVISAO, CategoryPartBulkSerializer, CategoryPartSerializer, DivisionCreateSerializer, DivisionPreviewSerializer,
@@ -33,6 +33,7 @@ from .serializers import (
 )
 
 PERMISSOES = [permissions.IsAuthenticated, RecursoLiberado('gestao_do_salario')]
+PERMISSOES_PARTILHA_COMPLETA = PERMISSOES + [RecursoLiberado('partilha_completa')]
 PERMISSOES_DO_PLANEJAMENTO = PERMISSOES + [RecursoLiberado('orcamentos')]
 SO_DESFAZIVEIS = 'Use undoable=true: só as divisões que ainda podem ser desfeitas são listadas.'
 
@@ -91,6 +92,19 @@ class SalaryModelsView(APIView):
         ])
 
 
+def _eh_modelo_50_30_20(partes):
+    """Confere se as partes correspondem exatamente ao modelo pronto 50/30/20."""
+    modelo = POR_CODIGO['50_30_20'].partes
+    if len(partes) != len(modelo):
+        return False
+    return all(
+        parte['name'] == esperada.nome
+        and parte['rule_type'] == REGRA_DOS_MODELOS
+        and parte['value'] == esperada.percentual
+        for parte, esperada in zip(partes, modelo)
+    )
+
+
 class SalaryPlanView(APIView):
     """`GET` e `PUT /salary/plan/`: o plano único do usuário (SALARIO-04 a SALARIO-12, SALARIO-14)."""
     permission_classes = PERMISSOES
@@ -103,6 +117,11 @@ class SalaryPlanView(APIView):
         conferir_soma(dados['parts'])
         origem = dados.get('plan_origin')
         ritmo = dados.get('pace')
+        if not acesso(request.user).recurso_liberado('partilha_completa') and (
+            not _eh_modelo_50_30_20(dados['parts'])
+            or origem not in (None, '', 'TEMPLATE')
+        ):
+            raise PlanoBloqueado('partilha_completa')
         plano.salvar_plano(
             request.user, dados['parts'], dados.get('salary_categories'),
             origem='' if 'plan_origin' in dados and origem is None else origem,
@@ -576,7 +595,7 @@ class SmartPlanPreviewView(APIView):
     `POST /salary/smart-plan/preview/`: calcula o plano Sob medida em tempo real
     sobre histórico real (>= 2 meses), sem gravar nada no banco.
     """
-    permission_classes = PERMISSOES
+    permission_classes = PERMISSOES_PARTILHA_COMPLETA
 
     def post(self, request):
         dados = validar(SmartPlanPreviewSerializer, request)
@@ -592,7 +611,7 @@ class SmartPlanApplyView(APIView):
     `POST /salary/smart-plan/apply/`: grava o plano Sob medida, vincula contas/metas
     e distribui as categorias em uma única transação atômica.
     """
-    permission_classes = PERMISSOES
+    permission_classes = PERMISSOES_PARTILHA_COMPLETA
 
     def post(self, request):
         dados = validar(SmartPlanApplySerializer, request)
@@ -623,7 +642,7 @@ class SalaryInsightApplyView(APIView):
     `POST /salary/insights/apply/`: aplica uma sugestão de recalibração em 1 clique,
     recalculada server-side preservando os IDs das partes e o mapa de categorias.
     """
-    permission_classes = PERMISSOES_DO_PLANEJAMENTO
+    permission_classes = PERMISSOES_DO_PLANEJAMENTO + [RecursoLiberado('partilha_completa')]
 
     def post(self, request):
         dados = validar(InsightApplySerializer, request)

@@ -9,11 +9,16 @@ traz só as contagens, sem identificar ninguém (LGPD-21).
 from django.core.management.base import BaseCommand
 
 from api.exclusao import excluir_contas_vencidas
+from api.winback import enviar_emails_winback_trial
 
 
 class Command(BaseCommand):
-    help = 'Roda a rotina diária: apaga as contas com a exclusão definitiva vencida.'
+    help = 'Roda a rotina diária: apaga as contas com a exclusão definitiva vencida e envia e-mails de win-back.'
 
     def handle(self, *args, **options):
         excluidas, falhas = excluir_contas_vencidas()
-        self.stdout.write(f'Contas excluídas: {excluidas}. Falhas: {falhas}.')
+        winback_enviados, winback_falhas = enviar_emails_winback_trial()
+        self.stdout.write(
+            f'Contas excluídas: {excluidas}. Falhas: {falhas}. '
+            f'Win-back enviados: {winback_enviados}. Win-back falhas: {winback_falhas}.'
+        )
