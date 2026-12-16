@@ -223,7 +223,7 @@ class ExcluirSerieTests(SerieTestCase):
         self.assertEqual([t.pk for t in restantes], [self.primeira.pk, self.segunda.pk])
         self.assertEqual([t.status for t in restantes], ['COMPLETED', 'COMPLETED'])
         self.assertFalse(Transaction.objects.filter(user=self.a.usuario, status='PENDING').exists())
-        self.assertFalse(RecurringTransaction.objects.get(pk=self.serie.pk).is_active)
+        self.assertTrue(RecurringTransaction.objects.get(pk=self.serie.pk).is_active)
         self.assertEqual(self.saldo(self.a.conta), Decimal('11000.00'))
 
     def test_serie_de_outro_usuario_recusada(self):

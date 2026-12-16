@@ -2,6 +2,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
+from django.db.models import ProtectedError
 from rest_framework import status
 
 from accounts.models import Account
@@ -218,14 +219,29 @@ class RecorrenciasFluxoPorSerieTests(SaldoTestCase):
         self.assertTrue(r_resume.data['is_active'])
         self.assertIsNotNone(r_resume.data['next_due_date'])
 
-        # Exclusão: apaga pendentes e mantém concluídas
+        # Exclusão com lançamentos vinculados: inativa a regra e mantém todos os lançamentos (efetivados e pendentes)
         r_del = self.cliente.delete(f'{URL_RECURRING}{serie_id}/')
-        self.assertEqual(r_del.status_code, status.HTTP_204_NO_CONTENT)
-        self.assertFalse(RecurringTransaction.objects.filter(pk=serie_id).exists())
-        self.assertFalse(Transaction.objects.filter(pk=tx2_id).exists())
+        self.assertEqual(r_del.status_code, status.HTTP_200_OK, r_del.data)
+        self.assertEqual(r_del.data['action'], 'deactivated')
+        serie_obj = RecurringTransaction.objects.get(pk=serie_id)
+        self.assertFalse(serie_obj.is_active)
+        self.assertIsNone(serie_obj.next_due_date)
         tx1 = Transaction.objects.get(pk=tx1_id)
-        self.assertIsNone(tx1.recurring_source)
+        tx2 = Transaction.objects.get(pk=tx2_id)
+        self.assertEqual(tx1.recurring_source_id, serie_obj.pk)
         self.assertEqual(tx1.status, 'COMPLETED')
+        self.assertEqual(tx2.recurring_source_id, serie_obj.pk)
+        self.assertEqual(tx2.status, 'PENDING')
+
+        # Banco bloqueia apagar a regra enquanto houver transação vinculada
+        with self.assertRaises(ProtectedError):
+            serie_obj.delete()
+
+        # Série sem lançamentos (ex.: após remover tudo no Diário de Bordo) é apagada de fato (204)
+        Transaction.objects.filter(recurring_source=serie_obj).delete()
+        r_del_limpa = self.cliente.delete(f'{URL_RECURRING}{serie_id}/')
+        self.assertEqual(r_del_limpa.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(RecurringTransaction.objects.filter(pk=serie_id).exists())
 
     def test_toggle_recusa_quando_prazo_final_venceu_ou_conta_excluida(self):
         serie_vencida = RecurringTransaction.objects.create(
@@ -406,7 +422,8 @@ class RecorrenciasFluxoPorSerieTests(SaldoTestCase):
         )
         self.assertEqual(self.saldo(self.a.conta), saldo_inicial - Decimal('1000.00'))
 
-        # CURRENT_AND_FUTURE a partir de t_set: mantém t_ago, remove t_set e t_out, recalcula saldo
+        # CURRENT_AND_FUTURE a partir de t_set: remove apenas t_set e t_out, recalcula saldo
+        # e mantém t_ago + regra ativa (regra só é gerenciada em Recorrentes)
         r_cf = self.cliente.delete(
             f'{URL_TRANSACTIONS}bulk-delete/?recurring_source={serie.pk}&scope=CURRENT_AND_FUTURE&transaction_id={t_set.pk}'
         )
@@ -418,15 +435,17 @@ class RecorrenciasFluxoPorSerieTests(SaldoTestCase):
         )
         self.assertEqual(self.saldo(self.a.conta), saldo_inicial - Decimal('500.00'))
         serie.refresh_from_db()
-        self.assertFalse(serie.is_active)
-        self.assertIsNone(serie.next_due_date)
+        self.assertTrue(serie.is_active)
+        self.assertEqual(serie.next_due_date, date(2026, 11, 10))
         self.assertEqual(serie.last_processed, date(2026, 8, 10))
 
-        # Escopo ALL em outra série remove todas as efetivadas e a regra
+        # Escopo ALL em outra série remove todas as transações (efetivadas + pendentes),
+        # mas mantém a regra recorrente intacta e ativa
         serie2 = RecurringTransaction.objects.create(
             user=self.a.usuario, description='Seguro', amount=Decimal('200.00'),
             type='EXPENSE', account=self.a.conta, category=self.a.despesa,
             frequency='MONTHLY', start_date=date(2026, 8, 5),
+            last_processed=date(2026, 9, 5), next_due_date=date(2026, 10, 5),
         )
         self.lancar(
             self.a.conta, 'EXPENSE', '200.00', status='COMPLETED',
@@ -441,7 +460,11 @@ class RecorrenciasFluxoPorSerieTests(SaldoTestCase):
         )
         self.assertEqual(r_all.status_code, status.HTTP_200_OK, r_all.data)
         self.assertEqual(r_all.data['deleted_count'], 2)
-        self.assertFalse(RecurringTransaction.objects.filter(pk=serie2.pk).exists())
+        self.assertFalse(Transaction.objects.filter(recurring_source=serie2).exists())
+        serie2.refresh_from_db()
+        self.assertTrue(serie2.is_active)
+        self.assertEqual(serie2.next_due_date, date(2026, 10, 5))
+        self.assertIsNone(serie2.last_processed)
         self.assertEqual(self.saldo(self.a.conta), saldo_inicial - Decimal('500.00'))
 
         # Escopo inválido / transaction_id inexistente ou conta excluída recebem 400
