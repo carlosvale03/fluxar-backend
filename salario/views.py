@@ -14,14 +14,14 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.filtros import ParametrosConhecidosMixin
-from core.travas import RecursoLiberado
+from core.travas import PlanoBloqueado, RecursoLiberado, acesso
 from core.valores import dinheiro
 from reports import regras
 
 from . import divisao, entradas, padroes, planejamento, plano
 from .calculo import dividir
 from .models import CategoriaNaParte, DivisaoDoSalario, GastoPlanejado
-from .modelos import MODELOS, REGRA_DOS_MODELOS
+from .modelos import MODELOS, POR_CODIGO, REGRA_DOS_MODELOS
 from .referencias import referencias
 from .serializers import (
     SEM_PLANO_DE_DIVISAO, CategoryPartSerializer, DivisionCreateSerializer, DivisionPreviewSerializer,
@@ -88,6 +88,19 @@ class SalaryModelsView(APIView):
         ])
 
 
+def _eh_modelo_50_30_20(partes):
+    """Confere se as partes correspondem exatamente ao modelo pronto 50/30/20."""
+    modelo = POR_CODIGO['50_30_20'].partes
+    if len(partes) != len(modelo):
+        return False
+    return all(
+        parte['name'] == esperada.nome
+        and parte['rule_type'] == REGRA_DOS_MODELOS
+        and parte['value'] == esperada.percentual
+        for parte, esperada in zip(partes, modelo)
+    )
+
+
 class SalaryPlanView(APIView):
     """`GET` e `PUT /salary/plan/`: o plano único do usuário (SALARIO-04 a SALARIO-12, SALARIO-14)."""
     permission_classes = PERMISSOES
@@ -98,6 +111,8 @@ class SalaryPlanView(APIView):
     def put(self, request):
         dados = validar(PlanSerializer, request)
         conferir_soma(dados['parts'])
+        if not acesso(request.user).recurso_liberado('partilha_completa') and not _eh_modelo_50_30_20(dados['parts']):
+            raise PlanoBloqueado('partilha_completa')
         plano.salvar_plano(request.user, dados['parts'], dados.get('salary_categories'))
         return Response(plano.plano_em_json(request.user))
 
