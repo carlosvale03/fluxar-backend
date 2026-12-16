@@ -56,6 +56,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     email = models.EmailField('e-mail', unique=True)
     plan = models.CharField(max_length=20, choices=PLAN_CHOICES, default='COMMON')
     trial_ends_at = models.DateTimeField(null=True, blank=True)
+    trial_extensao_usada_em = models.DateTimeField(null=True, blank=True)
+    trial_winback_email_enviado_em = models.DateTimeField(null=True, blank=True)
     role = models.CharField(max_length=10, choices=ROLE_CHOICES, default='USER')
     email_verified = models.BooleanField(default=False)
     
@@ -276,3 +278,28 @@ class TravaDePlano(models.Model):
 
     def __str__(self):
         return f"{self.chave} ({self.plano})"
+
+
+class TrialExtensaoToken(models.Model):
+    """Token de uso único enviado no e-mail de resgate para estender o trial em +16 dias."""
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='trial_extension_tokens')
+    token = models.UUIDField(default=uuid.uuid4, editable=False, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    used = models.BooleanField(default=False)
+
+    def is_valid(self):
+        return not self.used and self.expires_at > timezone.now()
+
+
+class PrecoDePlano(models.Model):
+    """Preço mensal e anual (equivalente mensal) configurável pelo administrador."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    plano = models.CharField(max_length=20, choices=User.PLAN_CHOICES, unique=True)
+    valor_mensal = models.DecimalField(max_digits=10, decimal_places=2)
+    valor_anual_mensal = models.DecimalField(max_digits=10, decimal_places=2)
+    atualizado_em = models.DateTimeField(auto_now=True)
+    atualizado_por = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+
+    def __str__(self):
+        return f"{self.plano}: {self.valor_mensal}/mês ({self.valor_anual_mensal}/mês anual)"
