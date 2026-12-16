@@ -14,8 +14,8 @@ import uuid
 from django.db import transaction
 
 from accounts.models import Account
-from accounts.saldo import recalculo_adiado
-from transactions.models import Category, CorrecaoDeCategoria, Tag, Transaction
+from accounts.saldo import recalcular, recalculo_adiado
+from transactions.models import Category, CorrecaoDeCategoria, Tag, Transaction, data_no_relatorio
 from transactions.services import TransactionService
 
 from .interpretacao import LinhaImportada, Rejeicao
@@ -25,6 +25,8 @@ from .texto import normalizar, normalizar_descricao
 logger = logging.getLogger(__name__)
 
 ERRO_AO_GRAVAR = 'Erro ao gravar a linha'
+TAMANHO_LOTE = 200
+LIMITE_CHUNKS = 50
 
 
 def linha_rejeitada(rejeicao):
@@ -72,11 +74,16 @@ class Gravacao:
             self.travar_contas(validas)
             repetidos = Repetidos(self.usuario, validas)
             with recalculo_adiado():
+                a_gravar = []
                 for linha in validas:
                     if repetidos.ignorar(linha):
                         ignoradas += 1
                         por_aba.append((linha.aba, 'ignored'))
                         continue
+                    a_gravar.append(linha)
+
+                def gravar_individual(linha):
+                    nonlocal gravadas, sugeridas
                     try:
                         novas = {'categorias': {}, 'tags': {}}
                         with transaction.atomic():
@@ -89,13 +96,41 @@ class Gravacao:
                             linha.numero, self.lote, type(erro).__name__,
                         )
                         rejeitadas.append(Rejeicao(linha.numero, ERRO_AO_GRAVAR, linha.aba))
-                        continue
+                        return
                     # O cache só recebe as categorias e tags novas depois que o savepoint confirma
                     self.categorias.update(novas['categorias'])
                     self.tags.update(novas['tags'])
                     gravadas += 1
                     sugeridas += sugerida
                     por_aba.append((linha.aba, 'imported'))
+
+                if len(a_gravar) >= LIMITE_CHUNKS:
+                    idx = 0
+                    while idx < len(a_gravar):
+                        if a_gravar[idx].tipo == 'TRANSFER':
+                            gravar_individual(a_gravar[idx])
+                            idx += 1
+                            continue
+                        fim = idx
+                        while (
+                            fim < len(a_gravar)
+                            and fim - idx < TAMANHO_LOTE
+                            and a_gravar[fim].tipo != 'TRANSFER'
+                        ):
+                            fim += 1
+                        chunk = a_gravar[idx:fim]
+                        try:
+                            n_grav, n_sug, abas_chunk = self._gravar_chunk(chunk)
+                            gravadas += n_grav
+                            sugeridas += n_sug
+                            por_aba.extend(abas_chunk)
+                        except Exception:  # noqa: BLE001 - fallback linha a linha para isolar a linha com erro
+                            for item in chunk:
+                                gravar_individual(item)
+                        idx = fim
+                else:
+                    for linha in a_gravar:
+                        gravar_individual(linha)
 
         # Na ordem das abas e, dentro de cada uma, pelo número da linha
         ordem_das_abas = {}
@@ -117,6 +152,52 @@ class Gravacao:
             'batch_id': str(self.lote),
             'rejected_rows': [linha_rejeitada(r) for r in rejeitadas],
         }
+
+    def _gravar_chunk(self, chunk):
+        """Grava um lote de linhas simples (INCOME/EXPENSE) com bulk_create em um savepoint."""
+        novas = {'categorias': {}, 'tags': {}}
+        with transaction.atomic():
+            objetos = []
+            tags_por_idx = []
+            sug_chunk = 0
+            contas_chunk = set()
+            abas_chunk = []
+            for linha in chunk:
+                categoria = self.categoria(linha, novas)
+                sugerida = self.sugestao(linha) if categoria is None else None
+                objetos.append(Transaction(
+                    user=self.usuario,
+                    account=linha.conta,
+                    type=linha.tipo,
+                    status=linha.status,
+                    amount=linha.valor,
+                    date=linha.data,
+                    description=linha.descricao,
+                    category=categoria or sugerida,
+                    categoria_sugerida=sugerida is not None,
+                    import_batch=self.lote,
+                    fitid=linha.fitid,
+                    report_date=data_no_relatorio(linha.tipo, linha.data, None, None),
+                ))
+                tags_por_idx.append({self.tag(nome, novas).pk for nome in linha.tags})
+                if sugerida is not None:
+                    sug_chunk += 1
+                contas_chunk.add(linha.conta.pk)
+                abas_chunk.append((linha.aba, 'imported'))
+
+            criadas = Transaction.objects.bulk_create(objetos)
+            relacoes = [
+                Transaction.tags.through(transaction_id=tx.pk, tag_id=tag_id)
+                for tx, tag_ids in zip(criadas, tags_por_idx)
+                for tag_id in tag_ids
+            ]
+            if relacoes:
+                Transaction.tags.through.objects.bulk_create(relacoes)
+            recalcular(*contas_chunk)
+
+        self.categorias.update(novas['categorias'])
+        self.tags.update(novas['tags'])
+        return len(criadas), sug_chunk, abas_chunk
 
     def travar_contas(self, linhas):
         """
@@ -150,9 +231,10 @@ class Gravacao:
             )]
         # Transação nova não tem tags: grava as ligações numa consulta só (IMPORT-40)
         tags = {self.tag(nome, novas).pk for nome in linha.tags}
-        Transaction.tags.through.objects.bulk_create([
-            Transaction.tags.through(transaction_id=perna.pk, tag_id=tag) for perna in pernas for tag in tags
-        ])
+        if tags:
+            Transaction.tags.through.objects.bulk_create([
+                Transaction.tags.through(transaction_id=perna.pk, tag_id=tag) for perna in pernas for tag in tags
+            ])
         return sugerida is not None
 
     def sugestao(self, linha):

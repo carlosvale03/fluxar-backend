@@ -17,7 +17,8 @@ from .serializers import ler_plano
 from .services import ExportService
 from core.fields import get_owned_or_400, CONTA_NAO_ENCONTRADA
 from core.filtros import ParametrosConhecidosMixin
-from core.travas import RecursoLiberado, acesso, conferir_limite
+from core.throttles import ExportacaoThrottle, ImportacaoAnaliseThrottle, ImportacaoGravacaoThrottle
+from core.travas import RecursoLiberado, acesso, conferir_limite, exigir_adequacao
 
 # Erros no formato do DRF, em português e sem o texto da exceção (CONTRATO-29)
 ARQUIVO_NAO_ENVIADO = 'Arquivo não enviado.'
@@ -26,36 +27,51 @@ ARQUIVO_NAO_ENVIADO = 'Arquivo não enviado.'
 class ImportOFXView(views.APIView):
     permission_classes = [permissions.IsAuthenticated, RecursoLiberado('importacao_ofx')]
     parser_classes = [parsers.MultiPartParser, parsers.FormParser]
-    
+    throttle_classes = (ImportacaoGravacaoThrottle,)
+
     def post(self, request):
+        exigir_adequacao(request.user)
         file_obj = request.FILES.get('file')
         account_id = request.data.get('account_id')
-        
+
         if not file_obj:
             raise ValidationError({'file': [ARQUIVO_NAO_ENVIADO]})
-        
+
         account = get_owned_or_400(
             Account.objects.all(), request.user, account_id, 'account_id', CONTA_NAO_ENCONTRADA,
         )
-        
+
         # Sempre 200 com o resumo quando o arquivo é aceito, inclusive com zero
         # gravadas (IMPORT-29, IMPORT-31)
         resultados = [interpretar_ofx(tx, account) for tx in ler_ofx(file_obj)]
-        return Response(Gravacao(request.user).importar(resultados), status=status.HTTP_200_OK)
+        with transaction.atomic():
+            resumo = Gravacao(request.user).importar(resultados)
+            RegistroDeImportacao.objects.create(
+                user=request.user,
+                tipo='OFX',
+                batch_id=resumo['batch_id'],
+                nome_arquivo=(file_obj.name or '')[:255],
+                total_importado=resumo['imported'],
+            )
+        return Response(resumo, status=status.HTTP_200_OK)
+
 
 class ImportSpreadsheetPreflightView(views.APIView):
     permission_classes = [permissions.IsAuthenticated, RecursoLiberado('importacao_planilha')]
     parser_classes = [parsers.MultiPartParser, parsers.FormParser]
+    throttle_classes = (ImportacaoAnaliseThrottle,)
 
     def post(self, request):
         file_obj = request.FILES.get('file')
         import_type = request.data.get('import_type', 'INCOME_EXPENSE')
         mapping_raw = request.data.get('mapping')
-        
+
         try:
             mapping = json.loads(mapping_raw) if mapping_raw else {}
-        except:
-            mapping = {}
+        except (TypeError, ValueError):
+            raise ValidationError({'mapping': ['Mapeamento inválido: JSON malformado.']}) from None
+        if not isinstance(mapping, dict):
+            raise ValidationError({'mapping': ['Mapeamento inválido.']})
 
         if not file_obj:
             raise ValidationError({'file': [ARQUIVO_NAO_ENVIADO]})
@@ -64,36 +80,43 @@ class ImportSpreadsheetPreflightView(views.APIView):
         linhas = ler_planilha(file_obj, mapping, import_type)
         return Response({'accounts': contas_da_planilha(linhas, mapping, import_type)}, status=200)
 
+
 class ImportSpreadsheetView(views.APIView):
     permission_classes = [permissions.IsAuthenticated, RecursoLiberado('importacao_planilha')]
     parser_classes = [parsers.MultiPartParser, parsers.FormParser]
+    throttle_classes = (ImportacaoGravacaoThrottle,)
 
     def post(self, request):
+        exigir_adequacao(request.user)
         file_obj = request.FILES.get('file')
         account_id = request.data.get('account_id')
         import_type = request.data.get('import_type', 'INCOME_EXPENSE')
-        
+
         # O frontend envia mapping e account_mapping como string JSON
         mapping_raw = request.data.get('mapping')
         account_mapping_raw = request.data.get('account_mapping')
-        
+
         try:
             mapping = json.loads(mapping_raw) if mapping_raw else {}
-        except:
-            mapping = {}
+        except (TypeError, ValueError):
+            raise ValidationError({'mapping': ['Mapeamento inválido: JSON malformado.']}) from None
+        if not isinstance(mapping, dict):
+            raise ValidationError({'mapping': ['Mapeamento inválido.']})
 
         try:
             account_mapping = json.loads(account_mapping_raw) if account_mapping_raw else {}
-        except:
-            account_mapping = {}
-        
+        except (TypeError, ValueError):
+            raise ValidationError({'account_mapping': ['Mapeamento de contas inválido: JSON malformado.']}) from None
+        if not isinstance(account_mapping, dict):
+            raise ValidationError({'account_mapping': ['Mapeamento de contas inválido.']})
+
         if not file_obj:
             raise ValidationError({'file': [ARQUIVO_NAO_ENVIADO]})
-            
+
         account = get_owned_or_400(
             Account.objects.all(), request.user, account_id, 'account_id', CONTA_NAO_ENCONTRADA,
         ) if account_id else None
-        
+
         # Com `tags` travado, a coluna de tags é ignorada e a linha é gravada:
         # um recurso acessório não recusa uma linha válida (PERM-15)
         if not acesso(request.user).recurso_liberado('tags'):
@@ -105,9 +128,16 @@ class ImportSpreadsheetView(views.APIView):
         with transaction.atomic():
             conferir_limite(request.user, 'limite_importacoes_mes')
             resumo = Gravacao(request.user).importar(resultados)
-            RegistroDeImportacao.objects.create(user=request.user, tipo='PLANILHA')
+            RegistroDeImportacao.objects.create(
+                user=request.user,
+                tipo='PLANILHA',
+                batch_id=resumo['batch_id'],
+                nome_arquivo=(file_obj.name or '')[:255],
+                total_importado=resumo['imported'],
+            )
         # Sempre 200 com o resumo quando o arquivo é aceito (IMPORT-29, IMPORT-31)
         return Response(resumo, status=status.HTTP_200_OK)
+
 
 class ImportacaoCompletaMixin:
     """
@@ -128,6 +158,7 @@ class ImportacaoCompletaMixin:
 
 class ImportacaoAnaliseView(ImportacaoCompletaMixin, views.APIView):
     """`POST /api/import/analise/`: o plano completo, as linhas e o resumo, sem gravar nada (IMPCOMP-13)."""
+    throttle_classes = (ImportacaoAnaliseThrottle,)
 
     def post(self, request):
         file_obj, plano, tags_liberadas = self.entrada(request)
@@ -136,13 +167,22 @@ class ImportacaoAnaliseView(ImportacaoCompletaMixin, views.APIView):
 
 class ImportacaoView(ImportacaoCompletaMixin, views.APIView):
     """`POST /api/import/`: cria as contas do plano e grava todas as abas usadas (IMPCOMP-45)."""
+    throttle_classes = (ImportacaoGravacaoThrottle,)
 
     def post(self, request):
+        exigir_adequacao(request.user)
         file_obj, plano, tags_liberadas = self.entrada(request)
         with transaction.atomic():
             conferir_limite(request.user, 'limite_importacoes_mes')
             resumo = completa.importar(request.user, file_obj, plano, tags_liberadas)
-            RegistroDeImportacao.objects.create(user=request.user, tipo='COMPLETA')
+            RegistroDeImportacao.objects.create(
+                user=request.user,
+                tipo='COMPLETA',
+                batch_id=resumo['batch_id'],
+                nome_arquivo=(file_obj.name or '')[:255],
+                total_importado=resumo['imported'],
+                contas_criadas=[c['id'] for c in resumo.get('accounts_created', [])],
+            )
         return Response(resumo, status=status.HTTP_200_OK)
 
 
@@ -160,23 +200,26 @@ PARAMETROS_DA_EXPORTACAO = frozenset({
 class ExportTransactionsPDFView(ParametrosConhecidosMixin, views.APIView):
     permission_classes = [permissions.IsAuthenticated, RecursoLiberado('exportacao_pdf')]
     parametros_permitidos = PARAMETROS_DA_EXPORTACAO
+    throttle_classes = (ExportacaoThrottle,)
 
     def get(self, request):
         # O mesmo filtro da lista de transações (CONTRATO-13)
         qs = filtrar_transacoes(
             Transaction.objects.filter(user=request.user), request.query_params, request.user,
         )
-        qs = qs.order_by('date')
-        
+        qs = qs.select_related('account', 'category').order_by('date')
+
         buffer = ExportService.generate_pdf(qs, request.user)
-        
+
         response = HttpResponse(buffer, content_type='application/pdf')
         response['Content-Disposition'] = f'attachment; filename="relatorio_fluxar.pdf"'
         return response
 
+
 class ExportTransactionsXLSView(ParametrosConhecidosMixin, views.APIView):
     permission_classes = [permissions.IsAuthenticated, RecursoLiberado('exportacao_xlsx')]
     parametros_permitidos = PARAMETROS_DA_EXPORTACAO
+    throttle_classes = (ExportacaoThrottle,)
 
     def get(self, request):
         # O mesmo filtro da lista de transações (CONTRATO-13)
@@ -186,7 +229,7 @@ class ExportTransactionsXLSView(ParametrosConhecidosMixin, views.APIView):
         qs = qs.select_related('account', 'category__parent').prefetch_related('tags').order_by('date')
 
         buffer = ExportService.generate_xls(qs, mapa_de_classes(request.user))
-        
+
         response = HttpResponse(buffer, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
         response['Content-Disposition'] = f'attachment; filename="relatorio_fluxar.xlsx"'
         return response
