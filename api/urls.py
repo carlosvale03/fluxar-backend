@@ -9,6 +9,7 @@ from .views import (
     PlansView,
     PlansDowngradeStatusView,
     PlansAdequarView,
+    PlansEstenderTrialView,
     ChangePasswordView,
     PedidoDeExclusaoView,
     ExportarMeusDadosView,
@@ -56,6 +57,7 @@ urlpatterns = [
     path('plans/', PlansView.as_view(), name='plans'),
     path('plans/downgrade-status/', PlansDowngradeStatusView.as_view(), name='plans_downgrade_status'),
     path('plans/adequar/', PlansAdequarView.as_view(), name='plans_adequar'),
+    path('plans/estender-trial/', PlansEstenderTrialView.as_view(), name='plans_estender_trial'),
 
     # User Management
     path('users/me/', MeView.as_view(), name='users_me'), # Alias comum em REST

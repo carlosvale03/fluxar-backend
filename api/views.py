@@ -46,6 +46,7 @@ from .auditoria import Acoes, registrar
 from .exclusao import ExclusaoFalhou, excluir_contas_vencidas, excluir_definitivamente
 from .limpeza import LimpezaFalhou, limpar_dados
 from .saude import saude
+from .winback import enviar_emails_winback_trial
 from .cookies import (
     NOME_DO_COOKIE,
     apagar_cookie_de_renovacao,
@@ -549,6 +550,78 @@ class PlansAdequarView(APIView):
             'downgrade_required': False,
             'deactivated_accounts': deactivated_accounts,
             'deactivated_categories': deactivated_categories,
+        })
+
+
+class PlansEstenderTrialView(SemTransacaoPorRequisicao, APIView):
+    """
+    Valida e ativa o convite de win-back enviado por e-mail (+16 dias grátis
+    do plano Premium, totalizando 30 dias sem cartão).
+    """
+    permission_classes = (permissions.AllowAny,)
+    authentication_classes = ()
+    throttle_classes = (LinkIPThrottle,)
+
+    TOKEN_INVALIDO = 'Link inválido, expirado ou já utilizado.'
+    DIAS_EXTENSAO = 16
+
+    def _buscar_token_valido(self, valor):
+        try:
+            chave = uuid.UUID(str(valor).strip())
+        except (ValueError, AttributeError):
+            return None
+        registro = TrialExtensaoToken.objects.select_related('user').filter(token=chave).first()
+        if registro is None or not registro.is_valid():
+            return None
+        usuario = registro.user
+        if not usuario.is_active or usuario.plan != 'COMMON' or usuario.trial_extensao_usada_em is not None:
+            return None
+        return registro
+
+    def get(self, request):
+        token = request.query_params.get('token', '')
+        registro = self._buscar_token_valido(token)
+        if registro is None:
+            return Response({'valid': False, 'detail': self.TOKEN_INVALIDO}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'valid': True, 'days': self.DIAS_EXTENSAO})
+
+    def post(self, request):
+        token = request.data.get('token', '') if hasattr(request.data, 'get') else ''
+        try:
+            chave = uuid.UUID(str(token).strip())
+        except (ValueError, AttributeError):
+            return Response({'detail': self.TOKEN_INVALIDO}, status=status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            registro = TrialExtensaoToken.objects.select_for_update().filter(token=chave).first()
+            if registro is None or not registro.is_valid():
+                return Response({'detail': self.TOKEN_INVALIDO}, status=status.HTTP_400_BAD_REQUEST)
+            usuario = User.objects.select_for_update().get(pk=registro.user_id)
+            if not usuario.is_active or usuario.plan != 'COMMON' or usuario.trial_extensao_usada_em is not None:
+                return Response({'detail': self.TOKEN_INVALIDO}, status=status.HTTP_400_BAD_REQUEST)
+
+            agora = timezone.now()
+            base = usuario.trial_ends_at if usuario.trial_ends_at and usuario.trial_ends_at > agora else agora
+            usuario.trial_ends_at = base + timedelta(days=self.DIAS_EXTENSAO)
+            usuario.trial_extensao_usada_em = agora
+            usuario.save(update_fields=['trial_ends_at', 'trial_extensao_usada_em'])
+
+            registro.used = True
+            registro.save(update_fields=['used'])
+
+            registrar(
+                None,
+                Acoes.CHANGE_PLAN,
+                usuario=usuario,
+                antes='TRIAL_EXPIRED',
+                depois='TRIAL_EXTENDED_16D',
+                descricao=f'Extensão de trial (+{self.DIAS_EXTENSAO} dias) ativada via convite por e-mail.',
+            )
+
+        return Response({
+            'activated': True,
+            'days': self.DIAS_EXTENSAO,
+            'trial_ends_at': _data_na_api(usuario.trial_ends_at),
         })
 
 class UserAvatarView(APIView):
@@ -1402,7 +1475,13 @@ class RotinaDiariaView(APIView):
             return Response(self.TOKEN_RECUSADO, status=status.HTTP_401_UNAUTHORIZED)
 
         excluidas, falhas = excluir_contas_vencidas()
-        return Response({"excluidas": excluidas, "falhas": falhas}, status=status.HTTP_200_OK)
+        winback_enviados, winback_falhas = enviar_emails_winback_trial()
+        return Response({
+            "excluidas": excluidas,
+            "falhas": falhas,
+            "winback_enviados": winback_enviados,
+            "winback_falhas": winback_falhas,
+        }, status=status.HTTP_200_OK)
 
 # Sem transação de banco por requisição: o health responde mesmo sem acesso
 # ao banco (SESSAO-23), e o ATOMIC_REQUESTS abriria a conexão antes da view

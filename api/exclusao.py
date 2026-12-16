@@ -43,8 +43,10 @@ MODELOS_DO_USUARIO = (
     ('api.Sessao', 'user'),
     ('api.EmailVerificationToken', 'user'),
     ('api.PasswordResetToken', 'user'),
+    ('api.TrialExtensaoToken', 'user'),
     ('api.AceiteDosTermos', 'user'),
     ('api.DecisaoDeConsentimento', 'user'),
+    ('data_exchange.RegistroDeImportacao', 'user'),
     ('admin.LogEntry', 'user'),
 )
 
@@ -54,6 +56,7 @@ MODELOS_DO_USUARIO = (
 EXCECOES = (
     ('api.SystemLog', 'user'),
     ('api.TravaDePlano', 'atualizada_por'),
+    ('api.PrecoDePlano', 'atualizado_por'),
 )
 
 

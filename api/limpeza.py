@@ -31,6 +31,7 @@ MANTIDOS_NA_LIMPEZA = frozenset({
     'api.Sessao',
     'api.EmailVerificationToken',
     'api.PasswordResetToken',
+    'api.TrialExtensaoToken',
     'api.AceiteDosTermos',
     'api.DecisaoDeConsentimento',
     'admin.LogEntry',

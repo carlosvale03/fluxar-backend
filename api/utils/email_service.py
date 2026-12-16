@@ -381,3 +381,70 @@ def send_account_deletion_email(user, data_da_exclusao):
         to_email=user.email,
         to_name=nome,
     )
+
+
+def send_trial_winback_email(user, token):
+    """
+    Envia o convite de resgate após o fim dos 14 dias de teste para ativar +16 dias
+    grátis do plano Premium (total de 30 dias). Devolve True se algum provedor enviou.
+    """
+    frontend_url = _get_frontend_url()
+    extensao_url = f"{frontend_url}/planos/estender-trial?token={token.token}"
+    nome = escape(user.name)
+
+    subject = "Volte para o Azimute com +16 dias grátis de Premium"
+
+    html_content = f"""
+    <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; color: #1a1a1a;">
+        <div style="text-align: center; margin-bottom: 30px;">
+            <h1 style="color: #0b0e14; font-size: 26px; font-weight: 800; letter-spacing: 0.04em;">AZIMUTE</h1>
+        </div>
+
+        <h2 style="font-size: 20px; font-weight: 700; margin-bottom: 16px;">Olá, {nome}.</h2>
+
+        <p style="font-size: 16px; line-height: 1.6; margin-bottom: 20px;">
+            Seus 14 dias de teste do Azimute Premium terminaram, e entendemos que às vezes duas semanas não
+            bastam para fechar um ciclo completo da fatura do cartão.
+        </p>
+
+        <p style="font-size: 16px; line-height: 1.6; margin-bottom: 24px;">
+            Se quiser continuar testando com suas contas e faturas reais — sem cadastrar cartão de crédito —
+            liberamos mais <strong>16 dias grátis de Premium completo</strong> (30 dias no total).
+        </p>
+
+        <div style="text-align: center; margin: 36px 0;">
+            <a href="{extensao_url}"
+               style="background-color: #c88a1e; color: #0b0e14; padding: 15px 30px; border-radius: 10px; text-decoration: none; font-weight: 700; font-size: 16px; display: inline-block;">
+                Ativar meus +16 dias grátis
+            </a>
+        </div>
+
+        <p style="font-size: 14px; color: #666; margin-top: 32px; text-align: center;">
+            Este convite é pessoal, de uso único e vale por 7 dias.<br>
+            Se o botão não funcionar, copie e cole este link no navegador:<br>
+            <span style="color: #9a5b00;">{extensao_url}</span>
+        </p>
+
+        <hr style="border: 0; border-top: 1px solid #eee; margin: 36px 0;">
+
+        <p style="font-size: 12px; color: #999; text-align: center;">
+            Azimute · Rumo exato para o seu dinheiro.
+        </p>
+    </div>
+    """
+
+    plain_text = (
+        f"Ola {nome}, seus 14 dias de teste no Azimute terminaram. "
+        f"Para fechar um ciclo completo da sua fatura sem cadastrar cartao, "
+        f"ative mais 16 dias gratis do Premium completo (30 dias no total) em: {extensao_url} "
+        f"(link de uso unico, valido por 7 dias)."
+    )
+
+    return _send_with_fallback_chain(
+        tipo='winback_trial',
+        subject=subject,
+        plain_text=plain_text,
+        html_content=html_content,
+        to_email=user.email,
+        to_name=nome,
+    )
