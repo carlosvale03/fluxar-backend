@@ -1,4 +1,5 @@
 import re
+from decimal import Decimal
 
 from rest_framework import exceptions, serializers, status
 from django.contrib.auth import get_user_model
@@ -442,13 +443,16 @@ class LimiteDoPlanoField(serializers.Field):
 class AlteracaoDePlanoSerializer(serializers.Serializer):
     """
     O PATCH de `/api/admin/plans/`: `{testing_unlock}`, `{key, plan, enabled}`
-    para um recurso ou `{key, plan, limit}` para um limite (PERM-11, PERM-12).
+    para um recurso, `{key, plan, limit}` para um limite ou
+    `{plan, monthly_price, annual_monthly_price}` para o valor do plano (PERM-11, PERM-12).
     """
     testing_unlock = serializers.BooleanField(required=False)
     key = serializers.CharField(required=False)
     plan = serializers.ChoiceField(choices=travas.PLANOS, required=False)
     enabled = serializers.BooleanField(required=False)
     limit = LimiteDoPlanoField(required=False, allow_null=True)
+    monthly_price = serializers.DecimalField(max_digits=10, decimal_places=2, required=False)
+    annual_monthly_price = serializers.DecimalField(max_digits=10, decimal_places=2, required=False)
 
     CAMPO_OBRIGATORIO = 'Este campo é obrigatório.'
 
@@ -458,6 +462,34 @@ class AlteracaoDePlanoSerializer(serializers.Serializer):
                 raise serializers.ValidationError(
                     {'testing_unlock': ['Envie a liberação para testes sozinha, sem uma trava.']}
                 )
+            return attrs
+
+        if 'monthly_price' in attrs or 'annual_monthly_price' in attrs:
+            erros = {}
+            campos_de_trava = {'key', 'enabled', 'limit'} & set(attrs)
+            if campos_de_trava:
+                raise serializers.ValidationError(
+                    {'plan': ['Envie os valores do plano separados das travas de recurso e limite.']}
+                )
+            if 'plan' not in attrs:
+                erros['plan'] = [self.CAMPO_OBRIGATORIO]
+            if 'monthly_price' not in attrs:
+                erros['monthly_price'] = [self.CAMPO_OBRIGATORIO]
+            if 'annual_monthly_price' not in attrs:
+                erros['annual_monthly_price'] = [self.CAMPO_OBRIGATORIO]
+            if not erros:
+                mensal = attrs['monthly_price']
+                anual = attrs['annual_monthly_price']
+                if mensal < Decimal('0.00'):
+                    erros['monthly_price'] = ['O valor mensal não pode ser negativo.']
+                if anual < Decimal('0.00'):
+                    erros['annual_monthly_price'] = ['O valor anual não pode ser negativo.']
+                if attrs['plan'] == 'COMMON' and (mensal != Decimal('0.00') or anual != Decimal('0.00')):
+                    erros['monthly_price'] = ['O plano Comum é sempre gratuito.']
+                elif anual > mensal:
+                    erros['annual_monthly_price'] = ['O valor mensal no plano anual não pode ser maior que o valor mensal.']
+            if erros:
+                raise serializers.ValidationError(erros)
             return attrs
 
         erros = {}

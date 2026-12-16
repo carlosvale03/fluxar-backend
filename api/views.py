@@ -36,9 +36,11 @@ from .models import (
     EmailVerificationToken,
     GlobalSetting,
     PasswordResetToken,
+    PrecoDePlano,
     RegistroDeExclusao,
     SystemLog,
     TravaDePlano,
+    TrialExtensaoToken,
 )
 from .auditoria import Acoes, registrar
 from .exclusao import ExclusaoFalhou, excluir_contas_vencidas, excluir_definitivamente
@@ -464,9 +466,11 @@ class PlansView(ParametrosConhecidosMixin, APIView):
     permission_classes = (permissions.IsAuthenticated,)
 
     def get(self, request):
+        config = travas.configuracao()
         return Response({
             "plan": request.user.plan,
-            "catalog": travas.catalogo_com_valores(travas.configuracao()),
+            "catalog": travas.catalogo_com_valores(config),
+            "prices": travas.precos_na_api(config),
         })
 
 
@@ -1047,6 +1051,7 @@ class AdminPlansView(ParametrosConhecidosMixin, APIView):
         return Response({
             "testing_unlock": config.testing_unlock,
             "catalog": travas.catalogo_com_valores(config),
+            "prices": travas.precos_na_api(config),
         })
 
     def get(self, request):
@@ -1058,10 +1063,43 @@ class AdminPlansView(ParametrosConhecidosMixin, APIView):
         dados = serializer.validated_data
         if 'testing_unlock' in dados:
             self.gravar_liberacao(request, dados['testing_unlock'])
+        elif 'monthly_price' in dados:
+            self.gravar_preco(request, dados)
         else:
             self.gravar_trava(request, dados)
         travas.invalidar()
         return self.resposta()
+
+    def gravar_preco(self, request, dados):
+        plano = dados['plan']
+        mensal_padrao, anual_padrao = travas.PRECOS_PADRAO[plano]
+        registro, _ = PrecoDePlano.objects.get_or_create(
+            plano=plano,
+            defaults={
+                'valor_mensal': mensal_padrao,
+                'valor_anual_mensal': anual_padrao,
+            },
+        )
+        registro = PrecoDePlano.objects.select_for_update().get(pk=registro.pk)
+        antes_mensal = f'{registro.valor_mensal:.2f}'
+        antes_anual = f'{registro.valor_anual_mensal:.2f}'
+        depois_mensal = f"{dados['monthly_price']:.2f}"
+        depois_anual = f"{dados['annual_monthly_price']:.2f}"
+        if (antes_mensal, antes_anual) == (depois_mensal, depois_anual):
+            return
+        antes = f"R$ {antes_mensal}/mês (anual R$ {antes_anual}/mês)"
+        depois = f"R$ {depois_mensal}/mês (anual R$ {depois_anual}/mês)"
+        registro.valor_mensal = dados['monthly_price']
+        registro.valor_anual_mensal = dados['annual_monthly_price']
+        registro.atualizado_por = request.user
+        registro.save(update_fields=['valor_mensal', 'valor_anual_mensal', 'atualizado_por', 'atualizado_em'])
+        registrar(
+            request.user,
+            Acoes.UPDATE_PLAN_PRICE,
+            antes=antes,
+            depois=depois,
+            descricao=f"Preço do plano {plano}: {antes} -> {depois}.",
+        )
 
     def gravar_liberacao(self, request, ligada):
         setting, _ = GlobalSetting.objects.get_or_create(key='testing_unlock', defaults={'value': 'true'})
