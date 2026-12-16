@@ -152,9 +152,13 @@ class FluxoCompletoTests(SaldoTestCase):
             category=str(self.a.receita.id), is_recurring=True, frequency='MONTHLY',
         )
         serie = Transaction.objects.get(pk=primeira).recurring_source
+        self.assertEqual(Transaction.objects.filter(recurring_source=serie).count(), 1)
+        for _ in range(2):
+            resp = self.cliente.post(f'/api/recurring/{serie.id}/generate-now/', format='json')
+            self.assertEqual(resp.status_code, 201, resp.data)
         ocorrencias = list(Transaction.objects.filter(recurring_source=serie).order_by('date'))
-        self.assertEqual(len(ocorrencias), 12)
-        self.assertEqual([t.status for t in ocorrencias[1:]], ['PENDING'] * 11)
+        self.assertEqual(len(ocorrencias), 3)
+        self.assertEqual([t.status for t in ocorrencias[1:]], ['PENDING', 'PENDING'])
         self.mover(conta, '5000.00')
         self.conferir('cria a série')
 
@@ -167,7 +171,7 @@ class FluxoCompletoTests(SaldoTestCase):
         }, format='json')
         self.assertEqual(resp.status_code, 200, resp.data)
         pendentes = Transaction.objects.filter(recurring_source=serie, status='PENDING')
-        self.assertEqual(pendentes.count(), 10)
+        self.assertEqual(pendentes.count(), 1)
         self.assertEqual(set(pendentes.values_list('account_id', 'amount')), {(poupanca.pk, Decimal('5500.00'))})
         self.conferir('altera todas as ocorrências')
 

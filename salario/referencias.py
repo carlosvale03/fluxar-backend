@@ -23,7 +23,8 @@ from core.texto import normalizar
 from core.valores import dinheiro
 from reports import regras
 from transactions.classes import mapa_de_classes
-from transactions.models import ClasseDeDespesa, Transaction
+from transactions.models import ClasseDeDespesa, RecurringTransaction, Transaction
+from transactions.recorrencias import datas_no_intervalo
 
 from . import entradas, plano
 from .models import DISPENSAVEL, ESSENCIAL
@@ -49,6 +50,23 @@ def comprometido(usuario):
         user=usuario, type='EXPENSE', status='PENDING', recurring_source__isnull=False,
         date__gte=inicio, date__lte=fim, is_balance_adjustment=False,
     ))
+    recs_ativas = list(
+        RecurringTransaction.objects.filter(user=usuario, is_active=True, type='EXPENSE')
+    )
+    if recs_ativas:
+        existentes = set(
+            Transaction.objects.filter(
+                user=usuario,
+                recurring_source__in=recs_ativas,
+                date__gte=inicio,
+                date__lte=fim,
+                is_balance_adjustment=False,
+            ).values_list('recurring_source_id', 'date')
+        )
+        for rec in recs_ativas:
+            for data_oc in datas_no_intervalo(rec, inicio, fim):
+                if (rec.pk, data_oc) not in existentes:
+                    recorrentes += rec.amount
     faturas = regras.faturas_do_mes(usuario)
     return {
         'recurring_pending': dinheiro(recorrentes),

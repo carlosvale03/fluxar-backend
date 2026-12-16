@@ -160,6 +160,7 @@ class CertosTests(PlanejamentoTestCase):
         })
 
     def test_compra_no_cartao_pendente_conta_no_mes_da_compra_como_cartao(self):
+        self.serie.delete()
         self.compra_no_cartao('150.00', date(2026, 11, 2), self.lazer)
 
         self.assertEqual(self.resumo(planejamento.certos(self.a.usuario, 2026, 11)), {
@@ -168,6 +169,7 @@ class CertosTests(PlanejamentoTestCase):
         self.assertEqual(planejamento.certos(self.a.usuario, 2026, 12), {})
 
     def test_certos_de_outro_usuario_nao_entram(self):
+        self.serie.delete()
         despesa(self.b, '90.00', date(2026, 11, 25), status='PENDING',
                 categoria=Category.objects.get(user=self.b.usuario, name='Lazer', type='EXPENSE'))
 

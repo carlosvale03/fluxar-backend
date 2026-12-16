@@ -42,7 +42,10 @@ class TravasTestCase(PermissoesTestCase):
             is_recurring=True, frequency='MONTHLY',
         ), format='json')
         self.assertEqual(resposta.status_code, status.HTTP_201_CREATED, resposta.data)
-        return RecurringTransaction.objects.get(user=self.d.usuario)
+        serie = RecurringTransaction.objects.get(user=self.d.usuario)
+        gerada = self.client.post(f'/api/recurring/{serie.pk}/generate-now/', format='json')
+        self.assertEqual(gerada.status_code, status.HTTP_201_CREATED, gerada.data)
+        return serie
 
     def despesa_avulsa(self, descricao):
         """Uma despesa fora da série, criada uma vez só pelo ORM (vínculos)."""
@@ -151,6 +154,11 @@ def chamadas_do_catalogo(t):
             ), 201),
         ],
         'transacoes_recorrentes': [
+            ('listar séries', lambda: c.get('/api/recurring/'), 200),
+            ('criar série', lambda: c.post('/api/recurring/', {
+                'type': 'EXPENSE', 'description': 'Streaming', 'amount': '29.90',
+                'frequency': 'MONTHLY', 'start_date': '2026-09-10', 'account': str(d.conta.pk),
+            }, format='json'), 201),
             ('lançar recorrente', lambda: c.post('/api/transactions/', t.corpo_transacao(
                 is_recurring=True, frequency='MONTHLY',
             ), format='json'), 201),

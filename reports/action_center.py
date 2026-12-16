@@ -19,11 +19,14 @@ from core.valores import dinheiro
 from reports import regras
 from salario import divisao as salario_divisao
 from transactions.models import Transaction
+from transactions.recorrencias import materializar_recorrencias
 
 
 def construir_action_center(usuario):
     data_hoje = hoje()
     decisao = acesso(usuario)
+    if decisao.livre or decisao.recurso_liberado('transacoes_recorrentes'):
+        materializar_recorrencias(usuario=usuario, data_hoje=data_hoje)
 
     # 1. Transações pendentes vencendo hoje ou atrasadas
     qs_pendentes = (
@@ -50,6 +53,8 @@ def construir_action_center(usuario):
             'type': t.type,
             'account_name': t.account.name if t.account_id else None,
             'overdue_days': max(0, (data_hoje - t.date).days),
+            'is_recurring': bool(t.recurring_source_id),
+            'recurring_id': str(t.recurring_source_id) if t.recurring_source_id else None,
         }
         for t in qs_pendentes[:8]
     ]
@@ -57,6 +62,43 @@ def construir_action_center(usuario):
         'count': resumo_pendentes['total_count'],
         'total_amount': dinheiro(resumo_pendentes['total_sum']),
         'items': itens_pendentes,
+    }
+
+    # 1b. Lançamentos recorrentes gerados para os próximos 7 dias
+    qs_proximos_recorrentes = (
+        Transaction.objects.filter(
+            user=usuario,
+            status='PENDING',
+            recurring_source__isnull=False,
+            type__in=('EXPENSE', 'INCOME'),
+            date__gt=data_hoje,
+            date__lte=data_hoje + timedelta(days=7),
+            is_balance_adjustment=False,
+        )
+        .select_related('account')
+        .order_by('date', 'created_at')
+    )
+    resumo_proximos = qs_proximos_recorrentes.aggregate(
+        total_count=Count('pk'),
+        total_sum=Coalesce(Sum('amount'), Decimal('0.00')),
+    )
+    itens_proximos_recorrentes = [
+        {
+            'id': str(t.pk),
+            'recurring_id': str(t.recurring_source_id),
+            'description': t.description,
+            'amount': dinheiro(t.amount),
+            'date': t.date.isoformat(),
+            'type': t.type,
+            'account_name': t.account.name if t.account_id else None,
+            'days_until': (t.date - data_hoje).days,
+        }
+        for t in qs_proximos_recorrentes[:8]
+    ]
+    upcoming_recurring = {
+        'count': resumo_proximos['total_count'],
+        'total_amount': dinheiro(resumo_proximos['total_sum']),
+        'items': itens_proximos_recorrentes,
     }
 
     # 2. Faturas fechando ou vencendo em breve
@@ -176,6 +218,7 @@ def construir_action_center(usuario):
 
     total_actions = (
         pending_transactions['count']
+        + upcoming_recurring['count']
         + len(upcoming_invoices)
         + len(over_limit_budgets)
         + (1 if salary_pending['count'] > 0 else 0)
@@ -184,6 +227,7 @@ def construir_action_center(usuario):
 
     return {
         'pending_transactions': pending_transactions,
+        'upcoming_recurring': upcoming_recurring,
         'upcoming_invoices': upcoming_invoices,
         'over_limit_budgets': over_limit_budgets,
         'best_slack_budget': best_slack_budget,

@@ -1,11 +1,15 @@
+from datetime import timedelta
+
 from rest_framework import serializers
 from django.db import transaction
-from dateutil.relativedelta import relativedelta
 from .models import Transaction, Category, ClasseDeDespesa, Tag, RecurringTransaction, CorrecaoDeCategoria
 from accounts.models import Account, CreditCard
+from accounts.saldo import recalcular
+from .recorrencias import calcular_proxima_data, dias_de_antecedencia
 from .services import TransactionService
 from .classes import classes_efetivas
 from .vinculos import ListaComVinculos, dados_dos_vinculos, desfazer_vinculos, raiz_da_compra, vincular
+from core.datas import hoje
 from core.fields import (
     OwnedPrimaryKeyRelatedField, CONTA_NAO_ENCONTRADA, CARTAO_NAO_ENCONTRADO,
     CATEGORIA_NAO_ENCONTRADA, TAG_NAO_ENCONTRADA, CLASSE_NAO_ENCONTRADA, TRANSACAO_NAO_ENCONTRADA,
@@ -394,8 +398,14 @@ class TransactionSerializer(serializers.ModelSerializer):
         if principal is not None:
             transaction.principal = vincular(transaction, principal).principal
             
-        # 2. Lógica de Recorrência
+        # 2. Lógica de Recorrência: cria apenas a série (sem 12 lançamentos antecipados)
         if is_recurring and frequency:
+            proxima_data = calcular_proxima_data(
+                transaction.date,
+                frequency,
+                depois_de=transaction.date,
+                referencia=hoje(),
+            )
             recur = RecurringTransaction.objects.create(
                 user=user,
                 description=transaction.description,
@@ -405,43 +415,17 @@ class TransactionSerializer(serializers.ModelSerializer):
                 credit_card=transaction.credit_card,
                 category=transaction.category,
                 frequency=frequency,
-                start_date=transaction.date
+                start_date=transaction.date,
+                last_processed=transaction.date,
+                next_due_date=proxima_data,
             )
-            
+            if tags:
+                recur.tags.set(tags)
+
             # Vincular a transação original ao template
             transaction.recurring_source = recur
             transaction.save(update_fields=['recurring_source'])
 
-            # 3. Gerar ocorrências futuras (LIMIT de 12 meses/ciclos no total)
-            current_date = transaction.date
-            
-            # Já criamos a primeira. Gerar mais 11 futuras.
-            for _ in range(11):
-                if frequency == 'DAILY': delta = relativedelta(days=1)
-                elif frequency == 'WEEKLY': delta = relativedelta(weeks=1)
-                elif frequency == 'MONTHLY': delta = relativedelta(months=1)
-                elif frequency == 'YEARLY': delta = relativedelta(years=1)
-                else: break
-                
-                current_date += delta
-                
-                # Criar transação futura
-                future_txn = Transaction.objects.create(
-                    user=user,
-                    description=transaction.description,
-                    amount=transaction.amount,
-                    type=transaction.type,
-                    account=transaction.account,
-                    credit_card=transaction.credit_card,
-                    category=transaction.category,
-                    date=current_date,
-                    # Geradas nascem pendentes, inclusive as receitas (SALDO-20, AD-002)
-                    status='PENDING',
-                    recurring_source=recur
-                )
-                if tags:
-                    future_txn.tags.set(tags)
-            
         return transaction
 
     def update(self, instance, validated_data):
@@ -600,20 +584,295 @@ class BulkCreateTransactionsSerializer(serializers.Serializer):
     )
 
 
-class BulkTransactionItemSerializer(serializers.Serializer):
-    type = serializers.ChoiceField(choices=['EXPENSE', 'INCOME', 'CREDIT_CARD_EXPENSE'])
-    description = serializers.CharField(max_length=255, allow_blank=True)
-    amount = serializers.DecimalField(max_digits=15, decimal_places=2)
-    date = serializers.DateField()
-    category = serializers.UUIDField()
-    account = serializers.UUIDField(required=False, allow_null=True)
-    credit_card = serializers.UUIDField(required=False, allow_null=True)
-    installments = serializers.IntegerField(required=False, default=1, min_value=1, max_value=99)
+class RecurringTransactionSerializer(serializers.ModelSerializer):
+    """
+    Série recorrente (`/api/recurring/`).
 
-
-class BulkCreateTransactionsSerializer(serializers.Serializer):
-    items = BulkTransactionItemSerializer(
-        many=True,
-        min_length=1,
-        max_length=TransactionService.MAX_BULK_ITEMS,
+    Cada registro representa uma regra contínua que gera transações
+    individualmente perto do vencimento, sem criar 12 ocorrências antecipadas.
+    """
+    account = OwnedPrimaryKeyRelatedField(
+        queryset=Account.objects.filter(is_active=True),
+        not_found_message=CONTA_NAO_ENCONTRADA,
     )
+    account_detail = serializers.SerializerMethodField()
+    category = OwnedPrimaryKeyRelatedField(
+        queryset=Category.objects.all(),
+        not_found_message=CATEGORIA_NAO_ENCONTRADA,
+        required=False,
+        allow_null=True,
+    )
+    category_detail = CategorySerializer(source='category', read_only=True)
+    tags = OwnedPrimaryKeyRelatedField(
+        queryset=Tag.objects.all(),
+        not_found_message=TAG_NAO_ENCONTRADA,
+        many=True,
+        required=False,
+    )
+    tags_detail = TagSerializer(source='tags', many=True, read_only=True)
+    signed_amount = serializers.SerializerMethodField()
+    generated_count = serializers.SerializerMethodField()
+    pending_count = serializers.SerializerMethodField()
+    next_pending_transaction = serializers.SerializerMethodField()
+    create_first_now = serializers.BooleanField(write_only=True, required=False, allow_null=True, default=None)
+    initial_status = serializers.ChoiceField(
+        choices=['COMPLETED', 'PENDING'],
+        write_only=True,
+        required=False,
+        allow_null=True,
+        default=None,
+    )
+
+    class Meta:
+        model = RecurringTransaction
+        fields = [
+            'id', 'description', 'amount', 'signed_amount', 'type',
+            'account', 'account_detail', 'credit_card',
+            'category', 'category_detail',
+            'tags', 'tags_detail',
+            'frequency', 'start_date', 'end_date', 'last_processed', 'next_due_date',
+            'is_active', 'generated_count', 'pending_count', 'next_pending_transaction',
+            'create_first_now', 'initial_status',
+            'created_at', 'updated_at',
+        ]
+        read_only_fields = [
+            'id', 'credit_card', 'last_processed', 'next_due_date',
+            'generated_count', 'pending_count', 'next_pending_transaction',
+            'created_at', 'updated_at',
+        ]
+        extra_kwargs = {
+            'amount': {'validators': [validar_valor_positivo]},
+        }
+
+    def to_representation(self, instance):
+        ret = super().to_representation(instance)
+        dono = instance.user_id
+        if instance.account_id and instance.account.user_id != dono:
+            ret['account'] = None
+            ret['account_detail'] = None
+        if instance.category_id and instance.category.user_id != dono:
+            ret['category'] = None
+            ret['category_detail'] = None
+        tags_alheias = {str(tag.id) for tag in instance.tags.all() if tag.user_id != dono}
+        if tags_alheias:
+            ret['tags'] = [i for i in ret['tags'] if str(i) not in tags_alheias]
+            ret['tags_detail'] = [
+                tag for tag in ret['tags_detail'] if tag['id'] not in tags_alheias
+            ]
+        return ret
+
+    def get_signed_amount(self, obj):
+        if obj.type in ['EXPENSE', 'TRANSFER_OUT', 'INVOICE_PAYMENT', 'CREDIT_CARD']:
+            return dinheiro(-abs(obj.amount))
+        return dinheiro(abs(obj.amount))
+
+    def get_account_detail(self, obj):
+        if obj.account_id and obj.account.user_id == obj.user_id:
+            return {
+                'id': str(obj.account.id),
+                'name': obj.account.name,
+                'institution': obj.account.institution,
+                'color': obj.account.color,
+                'type': obj.account.type,
+            }
+        return None
+
+    def get_generated_count(self, obj):
+        contagem = getattr(obj, 'generated_count_ann', None)
+        if contagem is not None:
+            return contagem
+        return obj.generated_transactions.filter(user_id=obj.user_id).count()
+
+    def get_pending_count(self, obj):
+        contagem = getattr(obj, 'pending_count_ann', None)
+        if contagem is not None:
+            return contagem
+        return obj.generated_transactions.filter(user_id=obj.user_id, status='PENDING').count()
+
+    def get_next_pending_transaction(self, obj):
+        prefetched = getattr(obj, '_prefetched_pendentes', None)
+        if prefetched is not None:
+            proxima = prefetched[0] if prefetched else None
+        else:
+            proxima = (
+                obj.generated_transactions.filter(user_id=obj.user_id, status='PENDING')
+                .order_by('date', 'created_at')
+                .first()
+            )
+        if proxima is None:
+            return None
+        return {
+            'id': str(proxima.pk),
+            'date': proxima.date.isoformat(),
+            'amount': dinheiro(proxima.amount),
+            'status': proxima.status,
+        }
+
+    def validate(self, attrs):
+        if self.instance is not None:
+            dono = self.instance.user_id
+            erros = {}
+            for campo, mensagem in (
+                ('account', CONTA_NAO_ENCONTRADA),
+                ('category', CATEGORIA_NAO_ENCONTRADA),
+            ):
+                atual = getattr(self.instance, campo)
+                if campo not in attrs and atual is not None and atual.user_id != dono:
+                    erros[campo] = [mensagem]
+            if 'tags' not in attrs and self.instance.tags.exclude(user_id=dono).exists():
+                erros['tags'] = [TAG_NAO_ENCONTRADA]
+            if erros:
+                raise serializers.ValidationError(erros)
+
+        tipo = attrs.get('type', self.instance.type if self.instance else None)
+        if tipo not in TIPOS_DO_ENDPOINT:
+            msg = TIPO_NAO_CRIAVEL if self.instance is None else TIPO_NAO_ALTERAVEL
+            raise serializers.ValidationError({'type': [msg]})
+
+        start = attrs.get('start_date', self.instance.start_date if self.instance else None)
+        end = attrs.get('end_date', self.instance.end_date if self.instance else None)
+        if end is not None and start is not None and end < start:
+            raise serializers.ValidationError({
+                'end_date': ['A data final deve ser igual ou posterior à data de início.'],
+            })
+
+        request = self.context.get('request')
+        usuario = getattr(request, 'user', None)
+        if usuario is not None and 'tags' in attrs:
+            novas = {tag.pk for tag in attrs['tags']}
+            if self.instance is None:
+                if novas:
+                    exigir_recurso(usuario, 'tags')
+            else:
+                atuais = set(self.instance.tags.values_list('pk', flat=True))
+                if novas != atuais:
+                    exigir_recurso(usuario, 'tags')
+
+        return attrs
+
+    @transaction.atomic
+    def create(self, validated_data):
+        user = self.context['request'].user
+        exigir_adequacao(user)
+        exigir_recurso(user, 'transacoes_recorrentes')
+
+        tags = validated_data.pop('tags', [])
+        create_first_now = validated_data.pop('create_first_now', None)
+        initial_status = validated_data.pop('initial_status', None)
+        validated_data['user'] = user
+
+        data_hoje = hoje()
+        start_date = validated_data['start_date']
+        end_date = validated_data.get('end_date')
+        frequency = validated_data['frequency']
+        ativa = validated_data.get('is_active', True)
+        janela = data_hoje + timedelta(days=dias_de_antecedencia(frequency))
+        deve_criar = ativa and (
+            (create_first_now is True)
+            or (create_first_now is None and start_date <= janela)
+        )
+
+        if deve_criar:
+            conferir_limite(user, 'limite_transacoes_dia')
+            status_tx = initial_status or ('PENDING' if start_date > data_hoje else 'COMPLETED')
+            proxima_data = calcular_proxima_data(
+                start_date,
+                frequency,
+                depois_de=start_date,
+                referencia=data_hoje,
+                end_date=end_date,
+            )
+            serie = RecurringTransaction.objects.create(
+                last_processed=start_date,
+                next_due_date=proxima_data,
+                **validated_data,
+            )
+            if tags:
+                serie.tags.set(tags)
+
+            tx = Transaction.objects.create(
+                user=user,
+                description=serie.description,
+                amount=serie.amount,
+                type=serie.type,
+                account=serie.account,
+                category=serie.category,
+                date=start_date,
+                status=status_tx,
+                recurring_source=serie,
+            )
+            if tags:
+                tx.tags.set(tags)
+            return serie
+
+        proxima = start_date if ativa else None
+        if proxima is not None and end_date is not None and proxima > end_date:
+            proxima = None
+        serie = RecurringTransaction.objects.create(
+            last_processed=None,
+            next_due_date=proxima,
+            **validated_data,
+        )
+        if tags:
+            serie.tags.set(tags)
+        return serie
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        tags = validated_data.pop('tags', None)
+        validated_data.pop('create_first_now', None)
+        validated_data.pop('initial_status', None)
+
+        era_ativa = instance.is_active
+        freq_antes = instance.frequency
+        inicio_antes = instance.start_date
+        fim_antes = instance.end_date
+
+        campos_propagados = {
+            k for k in ('description', 'amount', 'category', 'account', 'type')
+            if k in validated_data
+        }
+        serie = super().update(instance, validated_data)
+        if tags is not None:
+            serie.tags.set(tags)
+
+        if not serie.is_active:
+            serie.next_due_date = None
+        elif (
+            not era_ativa
+            or serie.frequency != freq_antes
+            or serie.start_date != inicio_antes
+            or serie.end_date != fim_antes
+            or serie.next_due_date is None
+        ):
+            serie.next_due_date = calcular_proxima_data(
+                serie.start_date,
+                serie.frequency,
+                depois_de=serie.last_processed,
+                referencia=hoje(),
+                end_date=serie.end_date,
+            )
+        serie.save(update_fields=['next_due_date', 'updated_at'])
+
+        if campos_propagados or tags is not None:
+            pendentes = Transaction.objects.filter(
+                user_id=serie.user_id,
+                recurring_source=serie,
+                status='PENDING',
+            )
+            contas = set(pendentes.values_list('account_id', flat=True))
+            ids = list(pendentes.values_list('pk', flat=True))
+            if campos_propagados and ids:
+                dados_tx = {campo: getattr(serie, campo) for campo in campos_propagados}
+                pendentes.update(**dados_tx)
+                if dados_tx.get('type') == 'INCOME':
+                    desfazer_vinculos(ids, serie.user_id)
+            if tags is not None and ids:
+                for tx in pendentes:
+                    tx.tags.set(tags)
+            if ids:
+                recalcular(*contas, serie.account_id)
+
+        for attr in ('_prefetched_pendentes', 'generated_count_ann', 'pending_count_ann'):
+            serie.__dict__.pop(attr, None)
+        return serie

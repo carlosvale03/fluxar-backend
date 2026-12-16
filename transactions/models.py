@@ -125,8 +125,9 @@ class Transaction(models.Model):
     installment_total = models.IntegerField(null=True, blank=True, help_text="Total de parcelas (ex: 12)")
     parent_transaction = models.ForeignKey('self', on_delete=models.CASCADE, null=True, blank=True, related_name='installments', help_text="Transação pai que originou o parcelamento")
 
-    # Recorrência (Link para template original, se houver)
-    recurring_source = models.ForeignKey('RecurringTransaction', on_delete=models.SET_NULL, null=True, blank=True, related_name='generated_transactions')
+    # Recorrência (Link para template original, se houver).
+    # PROTECT impede apagar a regra do banco enquanto houver lançamentos vinculados.
+    recurring_source = models.ForeignKey('RecurringTransaction', on_delete=models.PROTECT, null=True, blank=True, related_name='generated_transactions')
 
     # Data de pagamento (efetiva saída/entrada no caixa)
     payment_date = models.DateField(null=True, blank=True)
@@ -252,12 +253,14 @@ class RecurringTransaction(models.Model):
     account = models.ForeignKey('accounts.Account', on_delete=models.CASCADE, null=True, blank=True)
     credit_card = models.ForeignKey('accounts.CreditCard', on_delete=models.CASCADE, null=True, blank=True)
     category = models.ForeignKey(Category, on_delete=models.SET_NULL, null=True, blank=True)
-    
+    tags = models.ManyToManyField(Tag, blank=True)
+
     # Controle de Recorrência
     frequency = models.CharField(max_length=10, choices=FREQUENCY_CHOICES)
     start_date = models.DateField()
     end_date = models.DateField(null=True, blank=True)
     last_processed = models.DateField(null=True, blank=True)
+    next_due_date = models.DateField(null=True, blank=True, db_index=True)
     
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)

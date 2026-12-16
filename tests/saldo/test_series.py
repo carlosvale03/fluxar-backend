@@ -7,6 +7,7 @@ efetivadas ficam no histórico como estão.
 """
 from decimal import Decimal
 
+from core.datas import hoje
 from transactions.models import RecurringTransaction, Transaction
 from tests.saldo.base import SaldoTestCase, URL_TRANSACOES
 
@@ -27,6 +28,11 @@ class SerieTestCase(SaldoTestCase):
         primeira = Transaction.objects.get(pk=resp.data['id'])
         return primeira.recurring_source, primeira
 
+    def gerar_proxima(self, serie):
+        resp = self.cliente.post(f'/api/recurring/{serie.id}/generate-now/', format='json')
+        self.assertEqual(resp.status_code, 201, resp.data)
+        return Transaction.objects.get(pk=resp.data['transaction']['id'])
+
     def ocorrencias(self, serie):
         return list(Transaction.objects.filter(recurring_source=serie).order_by('date'))
 
@@ -37,24 +43,29 @@ class CriacaoDeSerieTests(SerieTestCase):
         serie, primeira = self.criar_serie()
 
         ocorrencias = self.ocorrencias(serie)
-        self.assertEqual(len(ocorrencias), 12)
+        self.assertEqual(len(ocorrencias), 1)
         self.assertEqual(ocorrencias[0].pk, primeira.pk)
         self.assertEqual(primeira.status, 'COMPLETED')
-        self.assertEqual([t.status for t in ocorrencias[1:]], ['PENDING'] * 11)
+        self.assertEqual(self.saldo(self.a.conta), Decimal('6000.00'))
+
+        segunda = self.gerar_proxima(serie)
+        self.assertEqual(segunda.status, 'PENDING')
         self.assertEqual(self.saldo(self.a.conta), Decimal('6000.00'))
 
     def test_com_a_primeira_pendente_o_saldo_nao_muda(self):
         serie, _ = self.criar_serie(status='PENDING')
 
-        self.assertEqual([t.status for t in self.ocorrencias(serie)], ['PENDING'] * 12)
+        self.assertEqual([t.status for t in self.ocorrencias(serie)], ['PENDING'])
         self.assertEqual(self.saldo(self.a.conta), Decimal('1000.00'))
 
-    def test_serie_com_inicio_no_passado_gera_pendentes_mesmo_com_data_passada(self):
+    def test_serie_com_inicio_no_passado_nao_gera_12_antecipadas_e_agenda_ciclo_atual(self):
         serie, _ = self.criar_serie(date='2025-01-05')
 
         ocorrencias = self.ocorrencias(serie)
-        self.assertEqual(ocorrencias[-1].date.isoformat(), '2025-12-05')
-        self.assertEqual([t.status for t in ocorrencias[1:]], ['PENDING'] * 11)
+        self.assertEqual(len(ocorrencias), 1)
+        self.assertEqual(ocorrencias[0].date.isoformat(), '2025-01-05')
+        self.assertIsNotNone(serie.next_due_date)
+        self.assertGreaterEqual(serie.next_due_date, hoje())
         self.assertEqual(self.saldo(self.a.conta), Decimal('6000.00'))
 
 
@@ -72,8 +83,10 @@ class AlterarTodasTests(SerieTestCase):
     def setUp(self):
         super().setUp()
         self.serie, self.primeira = self.criar_serie()
+        self.segunda = self.gerar_proxima(self.serie)
+        self.terceira = self.gerar_proxima(self.serie)
+        self.quarta = self.gerar_proxima(self.serie)
         # O usuário efetiva a segunda ocorrência
-        self.segunda = self.ocorrencias(self.serie)[1]
         resp = self.cliente.patch(f'{URL_TRANSACOES}{self.segunda.id}/', {'status': 'COMPLETED'}, format='json')
         self.assertEqual(resp.status_code, 200, resp.data)
         self.assertEqual(self.saldo(self.a.conta), Decimal('11000.00'))
@@ -100,7 +113,7 @@ class AlterarTodasTests(SerieTestCase):
         for t in self.ocorrencias(self.serie):
             (efetivadas if t.status == 'COMPLETED' else pendentes).append((t.amount, t.account_id))
         self.assertEqual(efetivadas, [(Decimal('5000.00'), self.a.conta.id)] * 2)
-        self.assertEqual(pendentes, [(Decimal('5500.00'), self.a.poupanca.id)] * 10)
+        self.assertEqual(pendentes, [(Decimal('5500.00'), self.a.poupanca.id)] * 2)
 
         serie = RecurringTransaction.objects.get(pk=self.serie.pk)
         self.assertEqual((serie.amount, serie.account_id), (Decimal('5500.00'), self.a.poupanca.id))
@@ -122,7 +135,7 @@ class AlterarTodasTests(SerieTestCase):
         campos = lambda t: (t.description, t.category_id, t.type)
         ocorrencias = self.ocorrencias(self.serie)
         self.assertEqual([campos(t) for t in ocorrencias[:2]], [('Salário', self.a.receita.id, 'INCOME')] * 2)
-        self.assertEqual([campos(t) for t in ocorrencias[2:]], [('Aluguel', self.a.despesa.id, 'EXPENSE')] * 10)
+        self.assertEqual([campos(t) for t in ocorrencias[2:]], [('Aluguel', self.a.despesa.id, 'EXPENSE')] * 2)
         self.assertEqual(campos(RecurringTransaction.objects.get(pk=self.serie.pk)), ('Aluguel', self.a.despesa.id, 'EXPENSE'))
         self.assertEqual(self.saldo(self.a.conta), Decimal('11000.00'))
 
@@ -192,7 +205,8 @@ class ExcluirSerieTests(SerieTestCase):
     def setUp(self):
         super().setUp()
         self.serie, self.primeira = self.criar_serie()
-        self.segunda = self.ocorrencias(self.serie)[1]
+        self.segunda = self.gerar_proxima(self.serie)
+        self.terceira = self.gerar_proxima(self.serie)
         resp = self.cliente.patch(f'{URL_TRANSACOES}{self.segunda.id}/', {'status': 'COMPLETED'}, format='json')
         self.assertEqual(resp.status_code, 200, resp.data)
 
@@ -209,7 +223,7 @@ class ExcluirSerieTests(SerieTestCase):
         self.assertEqual([t.pk for t in restantes], [self.primeira.pk, self.segunda.pk])
         self.assertEqual([t.status for t in restantes], ['COMPLETED', 'COMPLETED'])
         self.assertFalse(Transaction.objects.filter(user=self.a.usuario, status='PENDING').exists())
-        self.assertFalse(RecurringTransaction.objects.get(pk=self.serie.pk).is_active)
+        self.assertTrue(RecurringTransaction.objects.get(pk=self.serie.pk).is_active)
         self.assertEqual(self.saldo(self.a.conta), Decimal('11000.00'))
 
     def test_serie_de_outro_usuario_recusada(self):

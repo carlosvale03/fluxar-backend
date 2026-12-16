@@ -161,8 +161,12 @@ class ParcelasERecorrenciasTests(RegrasTestCase):
         }, format='json')
         self.assertEqual(resposta.status_code, 201, resposta.data)
         serie = RecurringTransaction.objects.get(user=self.a.usuario)
+        self.assertEqual(Transaction.objects.filter(recurring_source=serie).count(), 1)
+        for _ in range(3):
+            gerada = self.client.post(f'/api/recurring/{serie.pk}/generate-now/', format='json')
+            self.assertEqual(gerada.status_code, 201, gerada.data)
         ocorrencias = list(Transaction.objects.filter(recurring_source=serie).order_by('date'))
-        self.assertEqual(len(ocorrencias), 12)
+        self.assertEqual(len(ocorrencias), 4)
 
         vincular(ocorrencias[3], self.cinema)
 
@@ -223,6 +227,8 @@ class ExclusaoETrocaDeTipoTests(RegrasTestCase):
         }, format='json')
         self.assertEqual(resposta.status_code, 201, resposta.data)
         serie = RecurringTransaction.objects.get(user=self.a.usuario)
+        gerada = self.client.post(f'/api/recurring/{serie.pk}/generate-now/', format='json')
+        self.assertEqual(gerada.status_code, 201, gerada.data)
         pendente = Transaction.objects.filter(recurring_source=serie, status='PENDING').order_by('date').first()
         vincular(pendente, self.cinema)
         resposta = self.client.patch('/api/transactions/bulk-update/', {
