@@ -311,7 +311,7 @@ def estado(transacao, destino, divisao):
     return A_DIVIDIR
 
 
-def entrada_em_json(transacao, destino=None, sugerido=None):
+def entrada_em_json(transacao, destino=None, sugerido=None, divisoes=None):
     """
     Uma receita na lista de entradas e no total do mês (PMES-01, PMES-08).
     `division` é a divisão ativa dela (`{id, date}`), e `can_divide` diz se
@@ -319,7 +319,10 @@ def entrada_em_json(transacao, destino=None, sugerido=None):
     pote gravado, `suggested_destination` o sugerido para a entrada ainda não
     confirmada, e `state` usa o gravado ou, sem ele, o sugerido (AD-066).
     """
-    divisao = DivisaoDoSalario.objects.filter(recebimento_ref=transacao.pk, desfeita_em__isnull=True).first()
+    if divisoes is not None:
+        divisao = divisoes.get(transacao.pk)
+    else:
+        divisao = DivisaoDoSalario.objects.filter(recebimento_ref=transacao.pk, desfeita_em__isnull=True).first()
     return {
         'id': str(transacao.pk),
         'date': transacao.date.isoformat(),
@@ -343,12 +346,23 @@ def entrada_em_json(transacao, destino=None, sugerido=None):
     }
 
 
-def entradas_em_json(usuario, ano, mes, origem, lista, partes=None):
+def _divisoes_ativas_por_recebimento(transacoes):
+    refs = [t.pk for t in transacoes]
+    if not refs:
+        return {}
+    return {
+        d.recebimento_ref: d
+        for d in DivisaoDoSalario.objects.filter(recebimento_ref__in=refs, desfeita_em__isnull=True)
+    }
+
+
+def entradas_em_json(usuario, ano, mes, origem, lista, partes=None, destinos=None):
     """As entradas do total do mês com o destino gravado ou, nas sugeridas, o sugerido (AD-066)."""
-    destinos = destinos_do_total(usuario, ano, mes, origem, lista, partes)
+    destinos = destinos if destinos is not None else destinos_do_total(usuario, ano, mes, origem, lista, partes)
+    divisoes = _divisoes_ativas_por_recebimento(lista)
     if origem == ENTRADAS:
-        return [entrada_em_json(t, destino=destinos.get(t.pk)) for t in lista]
-    return [entrada_em_json(t, sugerido=destinos.get(t.pk)) for t in lista]
+        return [entrada_em_json(t, destino=destinos.get(t.pk), divisoes=divisoes) for t in lista]
+    return [entrada_em_json(t, sugerido=destinos.get(t.pk), divisoes=divisoes) for t in lista]
 
 
 def listagem(usuario, ano, mes):
@@ -362,11 +376,12 @@ def listagem(usuario, ano, mes):
     usadas = _usadas_em(usuario, ano, mes)
     partes = plano.partes_do_plano(usuario)
     lista = list(elegiveis(usuario, ano, mes))
+    divisoes = _divisoes_ativas_por_recebimento(lista)
     gravados = destinos_gravados(usuario, ano, mes, partes)
     sugeridos = destinos_sugeridos(usuario, ano, mes, [t for t in lista if t.pk not in selecionadas], partes)
     return [
         {
-            **entrada_em_json(t, destino=gravados.get(t.pk), sugerido=sugeridos.get(t.pk)),
+            **entrada_em_json(t, destino=gravados.get(t.pk), sugerido=sugeridos.get(t.pk), divisoes=divisoes),
             'selected': t.pk in selecionadas,
             'suggested': t.pk in sugestoes,
             'used_in': {'year': usadas[t.pk][0], 'month': usadas[t.pk][1]} if t.pk in usadas else None,

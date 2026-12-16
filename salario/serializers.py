@@ -25,7 +25,10 @@ from goals.models import Goal
 from transactions.models import Category, Transaction
 
 from .calculo import contas_do_pote
-from .models import CONTA, CONTA_DO_SALARIO, DISPENSAVEL, ESSENCIAL, FIXO, META, PERCENTUAL, ParteDoPlano
+from .models import (
+    CONTA, CONTA_DO_SALARIO, DISPENSAVEL, ESSENCIAL, FIXO, META, ORIGEM_MODELO, ORIGEM_PERSONALIZADO,
+    ORIGEM_SOB_MEDIDA, PERCENTUAL, RITMO_ACELERADO, RITMO_CONFORTAVEL, RITMO_EQUILIBRADO, ParteDoPlano,
+)
 
 DESTINO_INDISPONIVEL = 'Escolha uma conta ativa ou uma meta ativa.'
 SOMA_ACIMA_DE_100 = 'A soma dos percentuais passa de 100%.'
@@ -54,8 +57,8 @@ def conta_disponivel(conta):
 
 
 def meta_disponivel(meta):
-    """Meta que pode receber uma parte: ativa, concluída ou não (SALARIO-05)."""
-    return meta is not None and meta.is_active
+    """Meta que pode receber uma parte: ativa e com cofrinho ativo (SALARIO-05)."""
+    return meta is not None and meta.is_active and meta.account is not None and meta.account.is_active
 
 
 def meta_do_cofrinho(conta):
@@ -171,6 +174,14 @@ class PlanSerializer(serializers.Serializer):
         many=True, queryset=Category.objects.filter(type='INCOME', is_active=True),
         not_found_message=CATEGORIA_NAO_ENCONTRADA, required=False,
     )
+    plan_origin = serializers.ChoiceField(
+        choices=[ORIGEM_SOB_MEDIDA, ORIGEM_MODELO, ORIGEM_PERSONALIZADO, ''],
+        allow_null=True, allow_blank=True, required=False,
+    )
+    pace = serializers.ChoiceField(
+        choices=[RITMO_CONFORTAVEL, RITMO_EQUILIBRADO, RITMO_ACELERADO, ''],
+        allow_null=True, allow_blank=True, required=False,
+    )
 
 
 class SalaryCategoriesSerializer(serializers.Serializer):
@@ -208,19 +219,21 @@ class DivisionPreviewSerializer(serializers.Serializer):
         queryset=Transaction.objects.all(), not_found_message=RECEBIMENTO_NAO_ENCONTRADO,
     )
     adjustments = AdjustmentsField(required=False, default=dict)
-    # Sem `outflows`, nenhuma saída é descontada
+    # Sem `outflows`, nenhuma saída é descontada (a menos que `auto_suggest_outflows=True`)
     outflows = OutflowsField(required=False, allow_null=True, default=dict)
+    auto_suggest_outflows = serializers.BooleanField(required=False, default=False)
 
 
 class DivisionCreateSerializer(DivisionPreviewSerializer):
     """
     Geração: a revisão mais a chave da tentativa (SALARIO-37, AD-007) e,
-    opcionalmente, o total mostrado na revisão (SALARIO-74).
+    opcionalmente, o total mostrado na revisão (SALARIO-74) e `plan_updated_at`.
     """
     idempotency_key = serializers.UUIDField(required=False, allow_null=True, default=None)
     expected_total = serializers.DecimalField(
         max_digits=12, decimal_places=2, required=False, allow_null=True, default=None,
     )
+    plan_updated_at = serializers.DateTimeField(required=False, allow_null=True, default=None)
 
 
 def campo_de_valor_do_plano(**kwargs):
@@ -263,9 +276,21 @@ class CategoryPartSerializer(serializers.Serializer):
         conta = attrs.get('account')
         if conta is not None:
             parte = attrs.get('part')
-            contas = contas_do_pote(parte) if parte is not None else []
+            contas = contas_do_pote(parte) if parte is not None and parte.tipo_de_destino == CONTA else []
             if str(conta.pk) not in contas:
                 raise serializers.ValidationError({'account': [CONTA_FORA_DO_POTE]})
+        return attrs
+
+
+class CategoryPartBulkSerializer(serializers.Serializer):
+    """Atualização em lote das partes/contas de várias categorias (poucos cliques)."""
+    items = CategoryPartSerializer(many=True)
+    year = serializers.IntegerField(min_value=2000, max_value=9999, required=False)
+    month = serializers.IntegerField(min_value=1, max_value=12, required=False)
+
+    def validate(self, attrs):
+        if ('year' in attrs) != ('month' in attrs):
+            raise serializers.ValidationError({'detail': 'Informe year e month juntos.'})
         return attrs
 
 
@@ -374,3 +399,48 @@ def conferir_mes(dados, planejaveis):
     """Recusa com 400 `{detail}` a escrita num mês que não é o atual nem o seguinte (PLANO-25)."""
     if (dados['year'], dados['month']) not in planejaveis:
         raise serializers.ValidationError({'detail': MES_NAO_PLANEJAVEL})
+
+
+class SmartPlanPreviewSerializer(serializers.Serializer):
+    """Entrada do `POST /salary/smart-plan/preview/`."""
+    pace = serializers.ChoiceField(
+        choices=[RITMO_CONFORTAVEL, RITMO_EQUILIBRADO, RITMO_ACELERADO],
+        required=False, default=RITMO_EQUILIBRADO,
+    )
+    monthly_income = serializers.DecimalField(
+        max_digits=12, decimal_places=2, required=False, allow_null=True, default=None,
+        validators=[validar_valor_positivo],
+    )
+
+
+class SmartPlanApplySerializer(SmartPlanPreviewSerializer):
+    """Entrada do `POST /salary/smart-plan/apply/`."""
+    parts_override = PlanPartSerializer(many=True, required=False, allow_null=True, default=None)
+    year = serializers.IntegerField(min_value=2000, max_value=9999, required=False)
+    month = serializers.IntegerField(min_value=1, max_value=12, required=False)
+
+    def validate(self, attrs):
+        if ('year' in attrs) != ('month' in attrs):
+            raise serializers.ValidationError({'detail': 'Informe year e month juntos.'})
+        return attrs
+
+
+class InsightApplySerializer(serializers.Serializer):
+    """Entrada do `POST /salary/insights/apply/`."""
+    insight_id = serializers.CharField(max_length=160)
+    scope = serializers.ChoiceField(
+        choices=['plan_only', 'plan_and_current_month'],
+        required=False, default='plan_and_current_month',
+    )
+    year = serializers.IntegerField(min_value=2000, max_value=9999, required=False)
+    month = serializers.IntegerField(min_value=1, max_value=12, required=False)
+
+    def validate(self, attrs):
+        if ('year' in attrs) != ('month' in attrs):
+            raise serializers.ValidationError({'detail': 'Informe year e month juntos.'})
+        return attrs
+
+
+class InsightDismissSerializer(serializers.Serializer):
+    """Entrada do `POST /salary/insights/dismiss/`."""
+    insight_id = serializers.CharField(max_length=160)

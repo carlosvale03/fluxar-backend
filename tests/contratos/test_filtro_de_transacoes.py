@@ -105,6 +105,24 @@ class TipoEPeriodoTests(FiltroDeTransacoesTestCase):
 
         self.assert_mesmo_conjunto({'type': 'EXPENSE'}, [despesa, compra])
 
+    def test_filtra_transferencia_cartao_e_fatura(self):
+        self.lancar('EXPENSE')
+        compra = self.lancar('CREDIT_CARD')
+        fatura = self.lancar('INVOICE_PAYMENT')
+        t_out = self.lancar('TRANSFER_OUT', transfer_id=uuid.uuid4())
+        t_in = self.lancar('TRANSFER_IN', transfer_id=uuid.uuid4())
+
+        self.assert_mesmo_conjunto({'type': 'TRANSFER'}, [t_out, t_in])
+        self.assert_mesmo_conjunto({'type': 'CREDIT_CARD'}, [compra])
+        self.assert_mesmo_conjunto({'type': 'INVOICE_PAYMENT'}, [fatura])
+
+    def test_filtra_por_status_pendente_e_efetivada(self):
+        efetivada = self.lancar('EXPENSE', status='COMPLETED')
+        pendente = self.lancar('EXPENSE', status='PENDING')
+
+        self.assert_mesmo_conjunto({'status': 'COMPLETED'}, [efetivada])
+        self.assert_mesmo_conjunto({'status': 'PENDING'}, [pendente])
+
     def test_tipo_invalido(self):
         resp = self.client.get(URL_TRANSACOES, {'type': 'ROXO'})
         self.assertEqual(resp.status_code, 400)

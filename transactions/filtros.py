@@ -21,7 +21,7 @@ from .models import Category, ClasseDeDespesa, Transaction
 TIPOS_DE_DESPESA = ('EXPENSE', 'CREDIT_CARD')
 TIPOS_DE_TRANSFERENCIA = ('TRANSFER_OUT', 'TRANSFER_IN')
 
-TIPO_INVALIDO = 'Tipo inválido. Use ALL, INCOME, EXPENSE ou TRANSFER.'
+TIPO_INVALIDO = 'Tipo inválido. Use ALL, INCOME, EXPENSE, TRANSFER, CREDIT_CARD ou INVOICE_PAYMENT.'
 LOTE_INVALIDO = 'Lote de importação inválido.'
 CLASSE_INVALIDA = 'Classe inválida no filtro: {valor}.'
 TRANSACAO_INVALIDA = 'Transação inválida no filtro: {valor}.'
@@ -131,6 +131,10 @@ def filtrar_transacoes(qs, params, usuario):
             qs = qs.filter(type__in=TIPOS_DE_TRANSFERENCIA)
         elif tipo == 'INCOME':
             qs = qs.filter(type='INCOME')
+        elif tipo == 'CREDIT_CARD':
+            qs = qs.filter(type='CREDIT_CARD')
+        elif tipo == 'INVOICE_PAYMENT':
+            qs = qs.filter(type='INVOICE_PAYMENT')
         else:
             raise ValidationError({'type': [TIPO_INVALIDO]})
 

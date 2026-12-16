@@ -102,7 +102,7 @@ def nome_do_destino(tipo, conta, meta):
 
 
 @transaction.atomic
-def salvar_plano(usuario, partes, categorias=None):
+def salvar_plano(usuario, partes, categorias=None, origem=None, ritmo=None, perfil_cold_start=None):
     """
     Grava as `partes` do plano, na ordem da lista (SALARIO-07, SALARIO-12),
     e, com `categorias`, as categorias de salário (SALARIO-14). Cada parte é
@@ -135,8 +135,10 @@ def salvar_plano(usuario, partes, categorias=None):
         existente.meta = dados.get('goal')
         existente.referencia = dados.get('reference') or ''
 
-    if salvas and not mantidas:
+    trocou_modelo = bool(salvas and not mantidas)
+    if trocou_modelo:
         CategoriaNaParte.objects.filter(gestao=gestao).delete()
+        gestao.mapa_iniciado_em = None
     gestao.partes.exclude(pk__in=[p.pk for p in mantidas]).delete()
     ParteDoPlano.objects.bulk_update(
         mantidas, ['ordem', 'nome', 'tipo_de_regra', 'valor', 'tipo_de_destino', 'conta', 'meta', 'referencia'],
@@ -152,6 +154,23 @@ def salvar_plano(usuario, partes, categorias=None):
     devolver_a_primeira_conta(gestao)
     gestao.plano_salvo = True
     campos = ['plano_salvo', 'atualizada_em']
+    if trocou_modelo:
+        campos.append('mapa_iniciado_em')
+    if origem is not None:
+        gestao.origem_do_plano = origem
+        campos.append('origem_do_plano')
+    elif trocou_modelo:
+        gestao.origem_do_plano = ''
+        campos.append('origem_do_plano')
+    if ritmo is not None:
+        gestao.ritmo = ritmo
+        campos.append('ritmo')
+    elif trocou_modelo:
+        gestao.ritmo = ''
+        campos.append('ritmo')
+    if perfil_cold_start is not None:
+        gestao.perfil_cold_start = perfil_cold_start
+        campos.append('perfil_cold_start')
     if categorias is not None:
         gestao.categorias.set(categorias)
         gestao.categorias_configuradas = True
@@ -246,6 +265,8 @@ def plano_em_json(usuario):
         'has_plan': bool(gestao and gestao.plano_salvo),
         'parts': [parte_em_json(parte) for parte in partes_do_plano(usuario, gestao)],
         'salary_categories': sorted(str(pk) for pk in categorias_de_salario(usuario, gestao)),
+        'plan_origin': gestao.origem_do_plano if gestao else '',
+        'pace': gestao.ritmo if gestao else '',
     }
 
 

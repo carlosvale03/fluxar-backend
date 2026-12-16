@@ -44,7 +44,7 @@ from typing import Any, List
 
 from core.valores import CENTAVO
 
-from .models import CONTA, CONTA_DO_SALARIO, PERCENTUAL
+from .models import CONTA, CONTA_DO_SALARIO, META, PERCENTUAL
 
 ZERO = Decimal('0.00')
 
@@ -96,13 +96,17 @@ def reduzir(itens, excesso):
 
 def contas_do_pote(parte):
     """
-    Os ids, como texto, das contas do pote: a primeira, a do destino em
-    conta, e as contas a mais (AD-066). A parte que não é uma `ParteDoPlano`
-    gravada só tem a primeira.
+    Os ids, como texto, das contas do pote: a primeira (a do destino em conta,
+    ou o cofrinho da meta) e as contas a mais (AD-066). A parte que não é uma
+    `ParteDoPlano` gravada só tem a primeira.
     """
     contas = []
     if parte.tipo_de_destino == CONTA and getattr(parte, 'conta_id', None) is not None:
         contas.append(str(parte.conta_id))
+    elif parte.tipo_de_destino == META:
+        meta = getattr(parte, 'meta', None)
+        if meta is not None and getattr(meta, 'account_id', None) is not None:
+            contas.append(str(meta.account_id))
     if getattr(parte, 'pk', None) is not None and hasattr(parte, 'contas_extras'):
         contas += [str(extra.conta_id) for extra in parte.contas_extras.all()]
     return contas

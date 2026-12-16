@@ -34,8 +34,10 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.db.models.functions import Coalesce
+from django.utils import timezone
 
 from accounts.faturas import dia_no_mes
+from core.datas import BRASILIA
 from core.texto import normalizar
 from reports import regras
 from transactions.models import Transaction
@@ -132,7 +134,7 @@ def repetidos(usuario, ano, mes):
     # Entre a janela e o mês planejado: o mês atual, quando se planeja o seguinte
     depois_da_janela = _por_chave(_lancados(usuario, fim + timedelta(days=1), inicio_do_mes - timedelta(days=1)))
     dispensas = {
-        (dispensa.chave, dispensa.categoria_id): dispensa.dispensada_em.date()
+        (dispensa.chave, dispensa.categoria_id): timezone.localtime(dispensa.dispensada_em, BRASILIA).date()
         for dispensa in RepeticaoDispensada.objects.filter(gestao__user=usuario)
     }
     resultado = {}

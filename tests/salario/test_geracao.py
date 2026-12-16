@@ -7,6 +7,8 @@ from datetime import date, datetime, timezone as dt_timezone
 from decimal import Decimal
 from unittest import mock
 
+from django.core.exceptions import ValidationError as DjangoValidationError
+
 from accounts.models import Account
 from goals.models import Goal
 from goals.services import GoalService
@@ -199,13 +201,12 @@ class TudoOuNadaTests(GeracaoTestCase):
         self.assert_nada_gravado()
 
     def test_recusa_no_segundo_item_desfaz_o_primeiro(self):
-        # O cofrinho da meta é a própria conta do salário: a transferência é recusada
-        Goal.objects.filter(pk=self.a.viagem.pk).update(account=self.a.conta)
-
-        resposta = self.gerar()
+        # O segundo item falha com 400 depois da primeira transferência: tudo volta atrás
+        with mock.patch.object(GoalService, 'aportar', side_effect=DjangoValidationError('Erro forçado na meta.')):
+            resposta = self.gerar()
 
         self.assertEqual(resposta.status_code, 400)
-        self.assertEqual(resposta.data, erro('A conta de origem e a de destino devem ser diferentes.'))
+        self.assertEqual(resposta.data, erro('Erro forçado na meta.'))
         self.assert_nada_gravado()
 
 
