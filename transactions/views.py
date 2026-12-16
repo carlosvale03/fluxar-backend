@@ -392,14 +392,9 @@ class TransactionViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.
 
             with transaction.atomic():
                 if scope == 'PENDING_ONLY':
-                    # Só as pendentes saem; as efetivadas ficam no histórico e a série
-                    # é encerrada (SALDO-22)
-                    deleted_count, _ = Transaction.objects.filter(
+                    alvo_qs = Transaction.objects.filter(
                         user=request.user, recurring_source=serie, status='PENDING',
-                    ).delete()
-                    serie.is_active = False
-                    serie.next_due_date = None
-                    serie.save(update_fields=['is_active', 'next_due_date', 'updated_at'])
+                    )
                 elif scope == 'CURRENT_AND_FUTURE':
                     tx_id = request.query_params.get('transaction_id')
                     tx = get_owned_or_400(
@@ -412,32 +407,23 @@ class TransactionViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, viewsets.
                     alvo_qs = Transaction.objects.filter(
                         user=request.user, recurring_source=serie,
                     ).filter(Q(pk=tx.pk) | Q(date__gt=tx.date))
-                    alvos = list(alvo_qs)
-                    if _envolve_conta_excluida(alvos):
-                        return Response(DE_CONTA_EXCLUIDA, status=status.HTTP_400_BAD_REQUEST)
-                    if em_fatura_paga(alvos):
-                        return Response({'detail': COMPRA_EM_FATURA_PAGA}, status=status.HTTP_400_BAD_REQUEST)
-                    deleted_count, _ = alvo_qs.delete()
-                    ultima_restante = Transaction.objects.filter(
-                        user=request.user, recurring_source=serie,
-                    ).aggregate(Max('date'))['date__max']
-                    if ultima_restante is None:
-                        serie.delete()
-                    else:
-                        serie.is_active = False
-                        serie.next_due_date = None
-                        serie.last_processed = ultima_restante
-                        serie.save(update_fields=['is_active', 'next_due_date', 'last_processed', 'updated_at'])
                 else:
-                    # scope == 'ALL': apaga todas as transações (efetivadas + pendentes) e a regra
                     alvo_qs = Transaction.objects.filter(user=request.user, recurring_source=serie)
-                    alvos = list(alvo_qs)
-                    if _envolve_conta_excluida(alvos):
-                        return Response(DE_CONTA_EXCLUIDA, status=status.HTTP_400_BAD_REQUEST)
-                    if em_fatura_paga(alvos):
-                        return Response({'detail': COMPRA_EM_FATURA_PAGA}, status=status.HTTP_400_BAD_REQUEST)
-                    deleted_count, _ = alvo_qs.delete()
-                    serie.delete()
+
+                alvos = list(alvo_qs)
+                if _envolve_conta_excluida(alvos):
+                    return Response(DE_CONTA_EXCLUIDA, status=status.HTTP_400_BAD_REQUEST)
+                if em_fatura_paga(alvos):
+                    return Response({'detail': COMPRA_EM_FATURA_PAGA}, status=status.HTTP_400_BAD_REQUEST)
+
+                # No Diário de Bordo removemos apenas os lançamentos escolhidos; a regra
+                # recorrente segue gerenciada na tela de Recorrentes (is_active / next_due_date intactos).
+                deleted_count, _ = alvo_qs.delete()
+                ultima_restante = Transaction.objects.filter(
+                    user=request.user, recurring_source=serie,
+                ).aggregate(Max('date'))['date__max']
+                serie.last_processed = ultima_restante
+                serie.save(update_fields=['last_processed', 'updated_at'])
 
             return Response({
                 'status': f'{deleted_count} transações removidas.',
@@ -808,11 +794,23 @@ class RecurringTransactionViewSet(ParametrosConhecidosMixin, UserQuerySetMixin, 
         atualizada = self.get_queryset().get(pk=serie.pk)
         return Response(self.get_serializer(atualizada).data, status=status.HTTP_200_OK)
 
-    def perform_destroy(self, instance):
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
         with transaction.atomic():
-            Transaction.objects.filter(
-                user=self.request.user,
-                recurring_source=instance,
-                status='PENDING',
-            ).delete()
-            instance.delete()
+            serie = RecurringTransaction.objects.select_for_update().get(pk=instance.pk)
+            if Transaction.objects.filter(recurring_source=serie).exists():
+                serie.is_active = False
+                serie.next_due_date = None
+                serie.save(update_fields=['is_active', 'next_due_date', 'updated_at'])
+                atualizada = self.get_queryset().get(pk=serie.pk)
+                return Response({
+                    'action': 'deactivated',
+                    'detail': (
+                        'Recorrência inativada porque já possui lançamentos vinculados. '
+                        'Os lançamentos criados permanecem no Diário de Bordo.'
+                    ),
+                    'recurring': self.get_serializer(atualizada).data,
+                }, status=status.HTTP_200_OK)
+
+            serie.delete()
+            return Response(status=status.HTTP_204_NO_CONTENT)
